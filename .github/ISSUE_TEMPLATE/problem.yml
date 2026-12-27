@@ -1,0 +1,29 @@
+name: Something does not work
+description: A game, a device or the program itself does not do what it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: rig
+    attributes:
+      label: Your wheel, pedals and buttons
+      placeholder: OpenFFBoard with a 30 Nm motor, Arduino Pro Micro pedals
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: The game, if there is one
+  - type: textarea
+    id: log
+    attributes:
+      label: The log
+      description: Open the Log page, press Copy and paste it here. After a crash, it is in log-before.txt in the folder %LOCALAPPDATA%\OpenFFBridge.
+      render: text
+    validations:
+      required: true

@@ -1,0 +1,21 @@
+name: Tell us about a game
+description: A game works, or needs a certain setting. This helps the next person.
+labels: [game]
+body:
+  - type: input
+    id: game
+    attributes:
+      label: Game
+    validations:
+      required: true
+  - type: dropdown
+    id: state
+    attributes:
+      label: How well does it work?
+      options: [Everything works, Works with a certain setting, Steering but no force feedback, Not at all]
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Which wheel did you pick, and what did you set?

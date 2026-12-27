@@ -1,0 +1,43 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code:
+    name: Code and tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo test --locked
+
+  wheel:
+    name: Virtual wheel on real Windows
+    # Installs the driver, plugs the wheel in, reads it and plays force feedback on it like a game.
+    runs-on: ${{ matrix.windows }}
+    strategy:
+      fail-fast: false
+      matrix:
+        windows: [windows-latest, windows-2022]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked --release --example pc_check
+      - run: ./target/release/examples/pc_check.exe
+      - name: Driver installation log
+        if: failure()
+        run: Get-Content C:\Windows\INF\setupapi.dev.log -Tail 200

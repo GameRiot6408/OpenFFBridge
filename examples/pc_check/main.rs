@@ -1,0 +1,87 @@
+//! Tries the bridge on a real PC, without touching any real device. A pretend game drives with the
+//! virtual wheel, and a pretend OpenFFBoard stands in for the motor, so everything in between is
+//! checked with Windows' own DirectInput: controls, force, safety, unplugging, delays.
+//!
+//! `cargo run --release --example pc_check`, as administrator. Ends with code 1 if anything is off.
+
+#[cfg(windows)]
+mod board;
+#[cfg(windows)]
+mod bridge;
+#[cfg(windows)]
+mod game;
+#[cfg(windows)]
+mod wheel;
+
+#[cfg(not(windows))]
+fn main() {
+    println!("This needs Windows.");
+}
+
+#[cfg(windows)]
+fn main() {
+    use openffbridge::sys::{hidhide, maestro::driver};
+
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(300));
+        println!("\nNOT RIGHT: it hangs.");
+        std::process::exit(2);
+    });
+    println!("OpenFFBridge {} on {}", env!("CARGO_PKG_VERSION"), openffbridge::sys::windows_version());
+    println!("HidHide: {:?}", hidhide::state());
+    println!("Driver installed before: {}", driver::is_installed());
+    plugged_in();
+    let result = game::Game::new().and_then(|game| wheel::check(&game).and_then(|()| bridge::check(&game)));
+    if let Err(problem) = result {
+        expect("the whole check", false, problem);
+    }
+    let failed = FAILED.load(std::sync::atomic::Ordering::Relaxed);
+    match failed {
+        0 => println!("\nEverything works."),
+        n => println!("\nNOT RIGHT: {n}, see above."),
+    }
+    std::process::exit(i32::from(failed != 0));
+}
+
+/// Only looks. Helpful in reports about devices that are not found or not hidden.
+#[cfg(windows)]
+fn plugged_in() {
+    use openffbridge::sys::{dinput::DirectInput, hidhide};
+
+    println!("\nPlugged in");
+    for d in DirectInput::new().map(|di| di.scan()).unwrap_or_default() {
+        let open = d.path.as_deref().is_some_and(hidhide::is_open);
+        println!("      {} ({:04X}:{:04X})", d.name, d.vendor_id, d.product_id);
+        println!(
+            "        axes {:08b}, {} buttons, {} D-pads, force {}, open elsewhere {open}",
+            d.axis_mask, d.buttons, d.povs, d.force_feedback
+        );
+        println!("        {}", d.path.as_deref().unwrap_or("no path"));
+    }
+}
+
+#[cfg(windows)]
+static FAILED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cfg(windows)]
+fn expect(what: &str, ok: bool, detail: impl std::fmt::Display) {
+    println!("  [{}] {what}: {detail}", if ok { "ok" } else { "FAILED" });
+    if !ok {
+        FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Windows remembers every device it ever saw. These ones will not come back.
+#[cfg(windows)]
+fn forget(settings: &openffbridge::core::config::WheelSettings, token: &str) {
+    let id = format!(r"SWD\VID_{:04X}&PID_{:04X}\{token}", settings.vendor_id, settings.product_id);
+    let _ = openffbridge::sys::pnp::remove(&id);
+}
+
+/// The middle and the slowest one in a hundred, in milliseconds.
+#[cfg(windows)]
+fn times(mut all: Vec<f64>) -> (f64, f64) {
+    all.sort_by(f64::total_cmp);
+    let at = |part: f64| all.get((all.len() as f64 * part) as usize).map_or(f64::NAN, |t| t * 1000.0);
+    (at(0.5), at(0.99))
+}

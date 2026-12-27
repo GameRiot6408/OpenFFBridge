@@ -1,0 +1,73 @@
+name: Release
+
+# A new version number in Cargo.toml is all it takes: this builds it and publishes the release.
+on:
+  push:
+    branches: [main]
+    paths: [Cargo.toml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Is this version new?
+        id: version
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "v$version is already out."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.version.outputs.new
+
+      - name: Test and build
+        if: steps.version.outputs.new
+        run: |
+          cargo test --locked
+          cargo build --locked --release
+          mkdir out
+          cp target/release/OpenFFBridge.exe out/
+          cd out && sha256sum OpenFFBridge.exe > OpenFFBridge.exe.sha256
+
+      - name: Prove where the file comes from
+        if: steps.version.outputs.new
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: out/OpenFFBridge.exe
+
+      - name: Publish
+        if: steps.version.outputs.new
+        run: |
+          version=${{ steps.version.outputs.version }}
+          # The part of the changelog about this version.
+          awk -v v="$version" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
+          {
+            echo
+            echo "### Get it"
+            echo
+            echo "Download \`OpenFFBridge.exe\` below and start it. There is nothing to install."
+            echo
+            echo "Windows may warn you, because the file is not signed with a paid certificate: choose"
+            echo "**More info**, then **Run anyway**. GitHub built it from the source code on this page, and"
+            echo "you can check that with \`gh attestation verify OpenFFBridge.exe --repo $GITHUB_REPOSITORY\`."
+          } >> notes.md
+          gh release create "v$version" out/* --title "OpenFFBridge $version" --notes-file notes.md --target "$GITHUB_SHA"
