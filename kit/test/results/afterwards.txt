@@ -1,0 +1,9 @@
+﻿OpenFFBridge 2.0.0-rc.2 on Windows 24H2 (26100.34034)
+HidHide: Ready
+Driver installed before: true
+
+Plugged in
+    Of these, the bridge uses
+
+Everything works.
+Ended with 0

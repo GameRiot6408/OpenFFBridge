@@ -1,0 +1,27 @@
+﻿
+
+Caption     : Microsoft Windows Server 2025 Datacenter
+Version     : 10.0.26100
+BuildNumber : 26100
+
+
+
+
+
+Name                      : AMD EPYC 9V74 80-Core Processor                
+NumberOfCores             : 2
+NumberOfLogicalProcessors : 4
+
+
+
+
+
+Name                        : Microsoft Hyper-V Video
+DriverVersion               : 10.0.26100.1150
+CurrentHorizontalResolution : 1024
+CurrentVerticalResolution   : 768
+CurrentRefreshRate          : 1
+
+
+
+

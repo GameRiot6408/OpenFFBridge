@@ -1,0 +1,154 @@
+﻿OpenFFBridge 2.0.0-rc.2 on Windows 24H2 (26100.34034)
+HidHide: Ready
+Driver installed before: true
+
+Plugged in
+    Of these, the bridge uses
+
+The virtual wheel
+      Games now see a MOZA R5 Base (HID\VID_346E&PID_0004\1&354A5850&0&0000).
+      took 49 ms
+
+What a game sees
+  [ok] its name: MOZA R5 Base
+  [ok] 8 axes, 128 buttons, 1 D-pad: (8, 128, 1)
+  [ok] force feedback: 0xcf05
+      DirectInput type 0x18 (0x16 is a wheel, 0x14 a joystick)
+  [ok] our own list leaves it out: 
+
+Controls
+  [ok] at rest: [0.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0]
+  [ok] steering is X: [1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0]
+  [ok] throttle is Z: [0.0, -1.0, 1.0, -1.0, -1.0, -1.0, -1.0, -1.0]
+  [ok] brake is Rz: [0.0, -1.0, -1.0, -1.0, -1.0, 1.0, -1.0, -1.0]
+  [ok] clutch is the first slider: [0.0, -1.0, -1.0, -1.0, -1.0, -1.0, 1.0, -1.0]
+  [ok] handbrake is the second (the dial): [0.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, 1.0]
+  [ok] buttons and D-pad: 80000000000000000000000000002001 Some(27000)
+  [ok] a movement reaches a game: 0.06 ms, 99% within 0.10 ms
+
+Force feedback, 2 motor axes
+  [ok] motors on: 
+    Directions, for a push of 5000:
+  [ok] one axis, +1: 5000, wanted 5000 (sine 1.0000)
+  [ok] one axis, -1: 5000, wanted 5000 (sine 1.0000)
+  [ok] one axis, +1, negative push: -5000, wanted -5000 (sine 1.0000)
+  [ok] one axis, 0: 5000, wanted 5000 (sine 1.0000)
+  [ok] compass 90°: 5000, wanted 5000 (sine 1.0000)
+  [ok] compass 270°: -5000, wanted -5000 (sine -1.0000)
+  [ok] compass 45°: 3536, wanted 3536 (sine 0.7071)
+  [ok] compass 315°: -3536, wanted -3536 (sine -0.7071)
+  [ok] compass 60°: 4330, wanted 4330 (sine 0.8660)
+  [ok] compass 300°: -4330, wanted -4330 (sine -0.8660)
+  [ok] two axes, (1, 0): 5000, wanted 5000 (sine 1.0000)
+  [ok] two axes, (-1, 0): -5000, wanted -5000 (sine -1.0000)
+    Kinds of effects:
+  [ok] sine wave: 3000 -1000 90° every 40 ms
+  [ok] square wave: 3000 -1000 90° every 40 ms
+  [ok] triangle wave: 3000 -1000 90° every 40 ms
+  [ok] sawtooth wave: 3000 -1000 90° every 40 ms
+  [ok] sawtooth wave: 3000 -1000 90° every 40 ms
+  [ok] spring: [500, 6000, -4000, 7000, 8000, 300]
+  [ok] damper: [500, 6000, -4000, 7000, 8000, 300]
+  [ok] friction: [500, 6000, -4000, 7000, 8000, 300]
+  [ok] inertia: [500, 6000, -4000, 7000, 8000, 300]
+  [ok] ramp: -2000 to 8000 in 1500 ms
+  [ok] envelope: Envelope { attack_level: 1000, fade_level: 2000, attack_ms: 200, fade_ms: 300 }
+  [ok] gain of 50%: 0.4980
+    A lot at once:
+  [ok] one new effect after the other: 200
+  [ok] effects at the same time: 40
+  [ok] the newest strength wins: 2000
+  [ok] one change takes: 36 µs
+    Commands to the whole wheel:
+  [ok] pause: 0
+  [ok] continue: 4000
+  [ok] motors off: 0
+  [ok] motors on: 4000
+  [ok] stop everything: 0
+  [ok] overall strength of 50%: 0.4980
+  [ok] reset: 
+
+Taking it away and bringing it back
+  [ok] it disappears: 11 ms
+      Games now see a MOZA R5 Base (HID\VID_346E&PID_0004\1&354A5850&0&0000).
+  [ok] games recognise it, so bindings survive: 39 ms
+
+Every other wheel it can pose as
+      Games now see a MOZA R3 Racing Wheel and Pedals (HID\VID_346E&PID_0005\1&16227DBE&0&0000).
+  [ok] MOZA R3: MOZA R3 Racing Wheel and Pedals
+      Games now see a MOZA R9 Base (HID\VID_346E&PID_0002\1&7BECE73&0&0000).
+  [ok] MOZA R9: MOZA R9 Base
+      Games now see a MOZA R12 Base (HID\VID_346E&PID_0006\1&273B1826&0&0000).
+  [ok] MOZA R12: MOZA R12 Base
+      Games now see a MOZA R16 Base (HID\VID_346E&PID_0000\1&3761934E&0&0000).
+  [ok] MOZA R16: MOZA R16 Base
+      Games now see a OpenFFBoard (HID\VID_1209&PID_FFB0\1&392A401E&0&0000).
+  [ok] OpenFFBoard: OpenFFBoard
+
+The whole way: game, virtual wheel, bridge, OpenFFBoard
+      Games now see a Pretend OpenFFBoard (HID\VID_1209&PID_0001\1&1AF7654A&1&0000).
+  [ok] it finds the wheel: 10 ms
+      Pretend OpenFFBoard is connected.
+      Pretend OpenFFBoard is hidden from games, and nobody has it open any more.
+      Games now see a MOZA R5 Base (HID\VID_346E&PID_0004\1&354A5850&0&0000).
+      Force feedback goes to Pretend OpenFFBoard.
+  [ok] it starts: 171 ms
+  [ok] steering arrives exactly: off by 0.000068 at most
+  [ok] from your wheel to the game: 0.12 ms, 99% in 0.18 ms
+  [ok] a game that is another program: exit code: 0, up to 3002
+  [ok] the wheel is limp when it ends: 0 ms
+  [ok] the game's force arrives, unchanged: 6000 after 6 ms
+  [ok] a steady pull would end by itself: 
+  [ok] from the game to your wheel: 0.12 ms, 99% in 0.20 ms
+  [ok] every single force is right: 0 of 500 were not
+      Windows sends the same force again: true
+  [ok] a long steady pull has no gaps: 6000
+  [ok] also when the game sends nothing: 6000
+  [ok] a crashed game lets go of the wheel: 2438 ms
+  [ok] and the force fades back in: 6000 after 1504 ms
+  [ok] an emergency stop makes the wheel limp: 6 ms
+  [ok] and it stays limp: 
+  [ok] then the force fades back in: 6000 after 1502 ms
+  [ok] the game stops its force: 1 ms
+  [ok] and starts it again: 2 ms
+    The other effects:
+  [ok] sine wave: Some((3000, 500, 9000, 40))
+  [ok] square wave: Some((3000, 500, 9000, 40))
+  [ok] sawtooth wave: Some((3000, 500, 9000, 40))
+  [ok] damper: Some([500, 6000, 4000, 7000, 8000, 300])
+  [ok] friction: Some([500, 6000, 4000, 7000, 8000, 300])
+  [ok] inertia: Some([500, 6000, 4000, 7000, 8000, 300])
+  [ok] spring: Some([500, 6000, 4000, 7000, 8000, 300])
+      Force is on again and fades in.
+  [ok] it never lost the wheel: 0
+    Unplugging it while driving:
+  [ok] it is missed: 244 ms
+      Games now see a Pretend OpenFFBoard (HID\VID_1209&PID_0001\1&1AF7654A&1&0000).
+      Lost the wheel. Force feedback returns by itself when it is back. The wheel refused a constant force effect: The device is not connected (0x8007048F).
+      Your wheel is not connected.
+      Force feedback goes to Pretend OpenFFBoard.
+  [ok] it reconnects and the force comes back: 6000 after 1718 ms
+    The PC does the mixing:
+  [ok] one force that is just as strong: 6000 after 1497 ms
+  [ok] it stays: 6000
+  [ok] it stops: 112 ms
+  [ok] nothing plays on the wheel any more: 
+  [ok] the MOZA wheel is gone: 
+
+Hiding
+      on: false, 0 devices, 0 programs
+      Games now see a Pretend OpenFFBoard (HID\VID_1209&PID_0001\1&1AF7654A&2&0000).
+  [ok] another program sees it: hid\vid_1209&pid_0001\1&1af7654a&2&0000
+  [ok] now another program has it open: open
+      hidden in 1 ms
+  [ok] another program does not see it: 
+  [ok] this one still does: 
+  [ok] who had it open before still has it: 
+  [ok] it is taken back: Ok(true) in 111 ms
+  [ok] the other program lost it, and cannot open it again: exit code: 0
+  [ok] this one can use it again: 
+  [ok] another program sees it again: 
+  [ok] HidHide is as it was before: 0 devices
+
+Everything works.
+Ended with 0

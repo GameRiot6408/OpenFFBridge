@@ -1,0 +1,10 @@
+second  processor %  private MB  working set MB  handles  threads
+     1          9.3        10.7            36.1      301       10
+     2          0.0        10.7            36.1      301       10
+     3          0.0        10.7            36.1      301       10
+     4          0.0        10.7            36.1      301       10
+     5          0.0        10.7            36.1      301       10
+     6          0.0        10.7            36.1      301       10
+     7          0.0        10.6            36.0      301       10
+     8          1.6        10.6            36.0      301       10
+Ran for 9 seconds, ended with 0
