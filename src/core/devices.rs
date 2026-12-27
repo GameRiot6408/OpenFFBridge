@@ -116,7 +116,8 @@ fn same_name(want: &Device, have: &Found) -> bool {
 /// which is how Windows' device manager and HidHide name the same device.
 pub fn instance_id(interface_path: &str) -> Option<String> {
     let path = interface_path.strip_prefix(r"\\?\").unwrap_or(interface_path);
-    let path = path.split("#{").next().unwrap_or(path);
+    // Only the last braces are the kind of device. Bluetooth devices have some of their own before that.
+    let path = path.rsplit_once("#{").map_or(path, |(id, _)| id);
     let id = path.replace('#', "\\");
     id.contains('\\').then_some(id)
 }
@@ -173,6 +174,14 @@ mod tests {
             instance_id(r"\\?\hid#vid_1209&pid_ffb0&mi_00#7&1234&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}")
                 .as_deref(),
             Some(r"hid\vid_1209&pid_ffb0&mi_00\7&1234&0&0000")
+        );
+        assert_eq!(
+            instance_id(
+                r"\\?\hid#{00001812-0000-1000-8000-00805f9b34fb}_dev_vid&02e502_pid&bbab_rev&0001_c0ffee#9&1&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"
+            )
+            .as_deref(),
+            Some(r"hid\{00001812-0000-1000-8000-00805f9b34fb}_dev_vid&02e502_pid&bbab_rev&0001_c0ffee\9&1&0&0000"),
+            "Bluetooth Low Energy"
         );
         assert_eq!(instance_id("nonsense"), None);
     }

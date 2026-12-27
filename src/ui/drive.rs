@@ -115,7 +115,8 @@ impl Drive {
         let mut problem = None;
         let (title, detail) = match app.live.status {
             Status::Idle => {
-                problem = app.config.problems().into_iter().next();
+                // Without a device there is nothing to choose yet.
+                problem = app.config.problems().into_iter().next().filter(|_| !names.is_empty());
                 let title = match names.as_slice() {
                     [] if !app.looked => "Looking for your devices".into(),
                     [] => "Plug in your wheel".into(),

@@ -213,6 +213,12 @@ fn steering_reaches_the_game_and_force_reaches_the_wheel() {
 }
 
 #[test]
+fn nothing_plugged_in_is_news_too() {
+    let engine = Engine::new(Arc::new(FakeBackend(Arc::default())), Config::default(), || {});
+    until("the first look", || engine.notices().contains(&Notice::Devices(Vec::new())));
+}
+
+#[test]
 fn a_crashed_game_lets_go_of_the_wheel() {
     let (pc, engine) = rig();
     running(&pc, &engine);

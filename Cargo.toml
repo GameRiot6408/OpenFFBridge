@@ -1,6 +1,6 @@
 [package]
 name = "openffbridge"
-version = "2.0.0-rc.1"
+version = "2.0.0-rc.2"
 edition = "2024"
 rust-version = "1.90"
 description = "Turns a DIY sim rig into one MOZA wheel that every game understands"

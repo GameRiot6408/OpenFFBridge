@@ -428,8 +428,13 @@ pub fn wheel(c: &mut Canvas, ui: &mut Ui, app: &mut App, area: Rect, sure: &mut 
     rule_line(c, right, y);
     let version = format!("OpenFFBridge {}", env!("CARGO_PKG_VERSION"));
     c.text(&version, rect(right.x, y + 14.0, right.w, 20.0), SMALL, DIM, Align::Left);
-    if link(c, ui, id("project"), (right.x, y + 35.0), "Project page", SMALL) {
-        super::open("https://github.com/GameRiot6408/OpenFFBridge");
+    let mut x = right.x;
+    let project = "https://github.com/GameRiot6408/OpenFFBridge";
+    for (name, address) in [("Project page", project), ("Licences", &format!("{project}/blob/main/THIRD-PARTY.md"))] {
+        if link(c, ui, id(name), (x, y + 35.0), name, SMALL) {
+            super::open(address);
+        }
+        x += c.width(name, SMALL) + 18.0;
     }
     let idle = app.live.status == Status::Idle;
     let label = if *sure { "Remove it all and close" } else { "Remove from this PC" };

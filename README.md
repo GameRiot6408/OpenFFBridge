@@ -158,5 +158,6 @@ To [HIDMaestro](https://github.com/hifihedgehog/HIDMaestro) by hifihedgehog for 
 [HidHide](https://github.com/nefarius/HidHide) by Nefarius for the hiding, and
 [OpenFFBoard](https://github.com/Ultrawipf/OpenFFBoard) by Ultrawipf for the wheel this was made for.
 
-OpenFFBridge is [MIT licensed](LICENSE). It is not made, endorsed or supported by MOZA Racing. MOZA is a trademark of
-its owner and is only used here to say what the bridge is compatible with.
+OpenFFBridge is [MIT licensed](LICENSE), and so is [everything inside it](THIRD-PARTY.md). It is not made, endorsed or
+supported by MOZA Racing. MOZA is a trademark of its owner and is only used here to say what the bridge is compatible
+with.

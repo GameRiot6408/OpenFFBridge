@@ -107,7 +107,7 @@ pub enum Step {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Notice {
     Log(String),
-    /// The set of plugged-in devices changed.
+    /// What is plugged in. Comes after the first look, and whenever it changes.
     Devices(Vec<Found>),
     Connected(String),
     Disconnected(String),
@@ -925,9 +925,10 @@ fn watch_loop(shared: &Shared) {
         let everything = !starting && (asked || now() - scanned > EVERYTHING);
         if everything {
             asked = false;
+            let first = !scanned.is_finite();
             let found = shared.backend.scan();
             scanned = now();
-            if found != known {
+            if first || found != known {
                 known.clone_from(&found);
                 shared.tell(Notice::Devices(found));
             }
