@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use openffbridge::core::config::WheelSettings;
 use openffbridge::rt::now;
+use openffbridge::sys::dinput::{DirectInput, is_virtual};
 use windows::Win32::Devices::HumanInterfaceDevice::*;
 use windows::Win32::Foundation::{HINSTANCE, HWND};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -44,6 +45,7 @@ pub fn create(
 
 pub struct Game {
     api: IDirectInput8W,
+    controllers: DirectInput,
     pub window: HWND,
 }
 
@@ -72,7 +74,7 @@ impl Game {
                 None,
             )
             .map_err(|e| e.to_string())?;
-            Ok(Self { api: api.ok_or("DirectInput is missing.")?, window })
+            Ok(Self { api: api.ok_or("DirectInput is missing.")?, controllers: DirectInput::new()?, window })
         }
     }
 
@@ -90,12 +92,17 @@ impl Game {
         list
     }
 
-    /// Waits until this wheel is there, or until it is gone.
+    /// Waits until this virtual wheel is there, or until it is gone. A real one with the same name may
+    /// be plugged in too, and nobody wants to have that pulled around by a check.
     pub fn wait_for(&self, wheel: &WheelSettings, there: bool) -> Option<DIDEVICEINSTANCEW> {
         let product = u32::from(wheel.product_id) << 16 | u32::from(wheel.vendor_id);
         let end = now() + 5.0;
         loop {
-            let found = self.list().into_iter().find(|d| d.guidProduct.data1 == product);
+            let is_it = |d: &DIDEVICEINSTANCEW| {
+                let path = || self.controllers.path(&d.guidInstance);
+                d.guidProduct.data1 == product && path().as_deref().is_some_and(is_virtual)
+            };
+            let found = self.list().into_iter().find(is_it);
             if found.is_some() == there || now() > end {
                 return found;
             }

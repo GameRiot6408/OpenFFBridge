@@ -597,7 +597,8 @@ fn interface_path(device: &IDirectInputDevice8W) -> Option<String> {
     Some(text(&data.wszPath)).filter(|path| !path.is_empty())
 }
 
-fn is_virtual(path: &str) -> bool {
+/// Whether a device is made by HIDMaestro's driver.
+pub fn is_virtual(path: &str) -> bool {
     let Ok(file) = open_device(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE) else { return false };
     let mut serial = [0u16; 64];
     // SAFETY: the size matches the buffer.
