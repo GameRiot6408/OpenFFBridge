@@ -43,6 +43,14 @@ jobs:
       - run: ./target/release/examples/pc_check.exe
       - name: The program itself
         run: ./.github/start.ps1 target/release/OpenFFBridge.exe
+      # To try a change before it is released.
+      - uses: actions/upload-artifact@v5
+        if: matrix.windows == 'windows-latest'
+        with:
+          name: OpenFFBridge
+          path: |
+            target/release/OpenFFBridge.exe
+            target/release/examples/pc_check.exe
       - name: Driver installation log
         if: failure()
         run: Get-Content C:\Windows\INF\setupapi.dev.log -Tail 200

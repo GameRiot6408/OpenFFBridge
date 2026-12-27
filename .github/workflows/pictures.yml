@@ -19,11 +19,11 @@ jobs:
         shell: pwsh
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          Get-Process | Where-Object MainWindowTitle | ForEach-Object { $_.CloseMainWindow() } | Out-Null
+          (New-Object -ComObject Shell.Application).MinimizeAll()
           mkdir film
           $env:OPENFFBRIDGE_DEMO = 'start@3.5,devices@13,force@16,wheel@19,log@22,drive@25'
           Start-Process ./target/release/OpenFFBridge.exe -ArgumentList '--demo'
-          ffmpeg -y -loglevel warning -f gdigrab -draw_mouse 0 -framerate 30 -video_size 1200x780 -offset_x 360 -offset_y 130 -i desktop -t 29 -c:v libx264 -crf 12 -preset veryfast film/film.mp4
+          ffmpeg -y -loglevel warning -f gdigrab -draw_mouse 0 -framerate 30 -video_size 1200x780 -offset_x 360 -offset_y 130 -i desktop -t 29 -c:v libx264rgb -qp 0 -preset ultrafast film/film.mkv
           Get-Process OpenFFBridge | Select-Object CPU, WorkingSet64, PrivateMemorySize64 | Format-List | Tee-Object film/process.txt
       - name: Keep the film on its own branch
         shell: bash
