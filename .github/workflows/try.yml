@@ -1,0 +1,38 @@
+name: Try
+on:
+  push:
+    branches: [try]
+permissions:
+  contents: write
+jobs:
+  wheel:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: try
+      - run: cargo build --locked --release --example pc_check
+      - name: What the kit is made of
+        shell: powershell
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest https://github.com/GameRiot6408/OpenFFBridge/releases/download/v2.0.0-rc.2/OpenFFBridge.exe -OutFile kit\OpenFFBridge.exe -UseBasicParsing
+          copy target\release\examples\pc_check.exe kit\test\
+          Get-FileHash kit\OpenFFBridge.exe, kit\test\pc_check.exe | Format-List Hash, Path
+      - run: ./kit/test/pc_check.exe --install-hidhide
+      - name: The kit
+        shell: powershell
+        run: |
+          Start-Job { while ($true) { Start-Sleep 2; $p = Get-Process OpenFFBridge -ErrorAction SilentlyContinue; if ($p) { Start-Sleep 9; $p.CloseMainWindow() } } } | Out-Null
+          & kit\test\test.ps1
+      - name: Keep the results on their own branch
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan try-results
+          git rm -rfq --cached . && git add -f kit/test/results kit/test/pc_check.exe
+          git commit -qm "Results of $GITHUB_SHA"
+          git push -f origin try-results
