@@ -66,10 +66,14 @@ jobs:
           version=${{ steps.version.outputs.version }}
           final=${version%%-*}
           options=()
+          # In release notes every line break counts, so each paragraph has to be one line.
           if [[ $version != "$final" ]]; then
             options+=(--prerelease)
-            echo "> This is a preview of version $final. It has passed every automatic check on real Windows, but it" > notes.md
-            echo "> still has to prove itself on real wheels. Start with a low force." >> notes.md
+            {
+              echo -n "> This is a preview of version $final. It has passed every automatic check on real Windows, but "
+              echo "it still has to prove itself on real wheels. Start with a low force."
+              echo
+            } > notes.md
           fi
           # The part of the changelog about this version.
           awk -v v="$final" '/^## /{on=($2==v); next} on' CHANGELOG.md >> notes.md
@@ -79,8 +83,8 @@ jobs:
             echo
             echo "Download \`OpenFFBridge.exe\` below and start it. There is nothing to install."
             echo
-            echo "Windows may warn you, because the file is not signed with a paid certificate: choose"
-            echo "**More info**, then **Run anyway**. GitHub built it from the source code on this page, and"
+            echo -n "Windows may warn you, because the file is not signed with a paid certificate: choose "
+            echo -n "**More info**, then **Run anyway**. GitHub built it from the source code on this page, and "
             echo "you can check that with \`gh attestation verify OpenFFBridge.exe --repo $GITHUB_REPOSITORY\`."
           } >> notes.md
           gh release create "v$version" out/* "${options[@]}" --title "OpenFFBridge $version" \
