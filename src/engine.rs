@@ -181,6 +181,8 @@ struct Shared {
     desk_changed: Condvar,
     wheel_open: AtomicBool,
     want_force: AtomicBool,
+    /// Held while the wheel is being opened, so nobody else tries. Why it failed the last time.
+    connecting: Mutex<String>,
     inputs_changed: Arc<Signal>,
     scan_wanted: Signal,
     /// While set, no device may be open here, so it is clear who else is using one.
@@ -219,6 +221,7 @@ impl Engine {
             desk_changed: Condvar::new(),
             wheel_open: AtomicBool::new(false),
             want_force: AtomicBool::new(false),
+            connecting: Mutex::default(),
             inputs_changed: Arc::default(),
             scan_wanted: Signal::default(),
             hands_off: AtomicBool::new(false),
@@ -400,6 +403,10 @@ impl Shared {
     fn is_open(&self, id: &str) -> bool {
         lock(&self.open).iter().any(|open| open == id)
     }
+
+    fn is_starting(&self) -> bool {
+        matches!(lock(&self.live).status, Status::Starting(_))
+    }
 }
 
 // ------------------------------------------------------------------ Starting and stopping
@@ -408,6 +415,7 @@ fn start(shared: &Arc<Shared>) -> Result<(), String> {
     let setup = shared.setup();
     let log = |text: String| shared.log(text);
 
+    let open = lock(&shared.open).clone();
     if setup.config.hid_hide.enabled {
         shared.hands_off.store(true, Release);
         shared.inputs_changed.set();
@@ -440,6 +448,11 @@ fn start(shared: &Arc<Shared>) -> Result<(), String> {
     *lock(&shared.output) = Some(wheel.clone());
     *lock(&shared.bridge) = Some(Bridge { wheel, stop, feedback });
 
+    // Hiding takes the devices away for a moment, and a game should not have to do without them.
+    let end = now() + 3.0;
+    while !open.iter().all(|id| shared.is_open(id)) && now() < end {
+        thread::sleep(Duration::from_millis(5));
+    }
     if setup.config.force_feedback.enabled {
         shared.want_force.store(true, Release);
         if !connect_force(shared, &setup) {
@@ -468,7 +481,7 @@ fn hide(shared: &Shared, devices: &[Device]) {
     for device in devices.iter().filter(|d| d.instance_path.as_ref().is_some_and(|p| !before.contains(p))) {
         match shared.backend.take_back(device) {
             Ok(false) => shared.log(format!("{} is hidden from games.", device.name)),
-            Ok(true) => shared.log(format!("{} is hidden from games. Another program had it open.", device.name)),
+            Ok(true) => shared.log(format!("{} is hidden from games, and nobody has it open any more.", device.name)),
             Err(problem) => {
                 shared.log(format!("{}: {problem}", device.name));
                 stuck.push(device.name.as_str());
@@ -492,7 +505,11 @@ fn unhide(shared: &Shared) {
 }
 
 fn shut_down_bridge(shared: &Shared) {
-    shared.want_force.store(false, Release);
+    {
+        // Whoever is opening the wheel right now finishes first, so that it is closed here for sure.
+        let _connecting = lock(&shared.connecting);
+        shared.want_force.store(false, Release);
+    }
     shared.with_forces(Forces::stop);
     shared.hand_over(None);
     *lock(&shared.output) = None;
@@ -806,7 +823,10 @@ fn force_loop(shared: &Shared) {
                 wheel = None;
                 shared.wheel_open.store(false, Release);
                 shared.with_forces(|f| f.set_wheel_ready(false, now()));
-                shared.log("Lost the wheel. Force feedback returns by itself when it is back.");
+                shared.log(format!(
+                    "Lost the wheel. Force feedback returns by itself when it is back. {}",
+                    result.err().unwrap_or_default()
+                ));
                 shared.scan_wanted.set();
                 continue;
             }
@@ -842,6 +862,7 @@ fn send(wheel: &mut dyn Wheel, batch: crate::core::forces::Batch) -> Result<(), 
 
 /// Opens the real wheel if it should be open and is not.
 fn connect_force(shared: &Shared, setup: &Setup) -> bool {
+    let mut last_problem = lock(&shared.connecting);
     if !shared.want_force.load(Acquire) || shared.wheel_open.load(Acquire) {
         return shared.wheel_open.load(Acquire);
     }
@@ -849,14 +870,17 @@ fn connect_force(shared: &Shared, setup: &Setup) -> bool {
     let Some(guid) = &target.last_instance_guid else { return false };
     match shared.backend.open_wheel(guid) {
         Ok(wheel) => {
-            // Set here already, so the watcher does not open it a second time meanwhile.
+            // Set here already, so it is not opened a second time before the other thread takes it.
             shared.wheel_open.store(true, Release);
+            last_problem.clear();
             shared.hand_over(Some(wheel));
             shared.log(format!("Force feedback goes to {}.", target.name));
             true
         }
         Err(problem) => {
-            if shared.is_open(&target.stable_id) {
+            // It is tried again and again, but that is not worth a line each time.
+            if shared.is_open(&target.stable_id) && *last_problem != problem {
+                last_problem.clone_from(&problem);
                 shared.log(problem);
             }
             false
@@ -867,11 +891,13 @@ fn connect_force(shared: &Shared, setup: &Setup) -> bool {
 // ------------------------------------------------------------------ Finding devices
 
 fn watch_loop(shared: &Shared) {
+    const AT_ONCE: f64 = 0.03;
     const SOON: f64 = 1.5;
     const EVERYTHING: f64 = 10.0;
     const QUIET: f64 = 60.0;
     let mut known: Vec<Found> = Vec::new();
     let mut scanned = f64::NEG_INFINITY;
+    let mut asked = false;
     if let Err(problem) = shared.backend.unhide() {
         shared.log(format!("Your devices are still hidden from the last time. {problem}"));
     }
@@ -879,19 +905,26 @@ fn watch_loop(shared: &Shared) {
         let setup = shared.setup();
         let missing = setup.devices.iter().any(|d| !shared.is_open(&d.stable_id))
             || (shared.want_force.load(Acquire) && !shared.wheel_open.load(Acquire));
-        let asked = shared.scan_wanted.wait(if missing { SOON } else { QUIET });
+        asked |= shared.scan_wanted.wait(match () {
+            _ if shared.is_starting() || asked => AT_ONCE,
+            _ if missing => SOON,
+            _ => QUIET,
+        });
         if shared.quitting() {
             return;
         }
-        if asked && scanned.is_finite() {
+        // Hiding takes known devices away for a moment. Looking for others can wait until after that.
+        let starting = shared.is_starting();
+        if asked && !starting && scanned.is_finite() {
             // Windows announces a device a moment before it can be opened.
             thread::sleep(Duration::from_millis(200));
         }
 
         let setup = shared.setup();
         // A full scan takes a while, so between scans only the known missing ones are tried.
-        let everything = asked || now() - scanned > EVERYTHING;
+        let everything = !starting && (asked || now() - scanned > EVERYTHING);
         if everything {
+            asked = false;
             let found = shared.backend.scan();
             scanned = now();
             if found != known {
@@ -932,8 +965,7 @@ fn watch_loop(shared: &Shared) {
                 lock(&shared.open).push(device.stable_id.clone());
                 lock(&shared.arrivals).push((device.stable_id.clone(), input));
                 shared.inputs_changed.set();
-                // While the bridge starts, the devices are only gone for a moment.
-                if !matches!(lock(&shared.live).status, Status::Starting(_)) {
+                if !starting {
                     shared.tell(Notice::Connected(device.name.clone()));
                 }
             }

@@ -430,8 +430,8 @@ impl Decoder {
                     Some(Change::Resumed)
                 }
                 2 => {
+                    // The effects go on in silence and can be felt again once the motors are on.
                     self.motors_on = false;
-                    self.stop_all();
                     Some(Change::StoppedAll)
                 }
                 3 => {
@@ -792,7 +792,11 @@ pub mod tests {
         assert_eq!(d.sum(&s, 0.1, still()).total, 0.0);
         assert_eq!(d.report(DEVICE_CONTROL, &[6], 0.0), Change::Resumed);
         assert!(d.sum(&s, 0.1, still()).total > 0.8);
-        d.report(DEVICE_CONTROL, &[2], 0.0);
+        assert_eq!(d.report(DEVICE_CONTROL, &[2], 0.0), Change::StoppedAll);
+        assert_eq!(d.sum(&s, 0.1, still()).total, 0.0);
+        assert_eq!(d.report(DEVICE_CONTROL, &[1], 0.0), Change::Resumed);
+        assert!(d.sum(&s, 0.1, still()).total > 0.8);
+        assert_eq!(d.report(DEVICE_CONTROL, &[3], 0.0), Change::StoppedAll);
         assert_eq!(d.running(), 0);
         d.report(DEVICE_CONTROL, &[4], 0.0);
         assert_eq!(d.effects().count(), 0);

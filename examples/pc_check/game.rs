@@ -128,18 +128,22 @@ impl Game {
         }
     }
 
+    /// The axes that can push.
     pub fn motors(&self, device: &IDirectInputDevice8W) -> Vec<u32> {
         unsafe extern "system" fn each(object: *mut DIDEVICEOBJECTINSTANCEW, list: *mut c_void) -> BOOL {
             // SAFETY: a valid object, and `list` is the vector below.
             unsafe {
-                let object = &*object;
-                (*list.cast::<Vec<u32>>()).push(object.dwType);
+                if (*object).dwType & DIDFT_FFACTUATOR != 0 {
+                    (*list.cast::<Vec<u32>>()).push((*object).dwType);
+                }
             }
             true.into()
         }
         let mut list: Vec<u32> = Vec::new();
         // SAFETY: the callback only runs during this call.
-        let _ = unsafe { device.EnumObjects(Some(each), (&raw mut list).cast(), DIDFT_FFACTUATOR) };
+        let _ = unsafe { device.EnumObjects(Some(each), (&raw mut list).cast(), DIDFT_AXIS) };
+        // Steering comes first.
+        list.sort_unstable();
         list
     }
 }

@@ -26,7 +26,8 @@ jobs:
 
   wheel:
     name: Virtual wheel on real Windows
-    # Installs the driver, plugs the wheel in, reads it and plays force feedback on it like a game.
+    # Installs everything the way a user does, starts the program, and plays force feedback like a
+    # game, all the way to a pretend OpenFFBoard.
     runs-on: ${{ matrix.windows }}
     strategy:
       fail-fast: false
@@ -36,8 +37,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --locked --release --example pc_check
+      - run: cargo build --locked --release --bins --example pc_check
+      # HidHide only knows programs that were started after it, so this is a run of its own.
+      - run: ./target/release/examples/pc_check.exe --install-hidhide
       - run: ./target/release/examples/pc_check.exe
+      - name: The program itself
+        run: ./.github/start.ps1 target/release/OpenFFBridge.exe
       - name: Driver installation log
         if: failure()
         run: Get-Content C:\Windows\INF\setupapi.dev.log -Tail 200

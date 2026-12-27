@@ -3,8 +3,8 @@
 //! The driver runs inside a Windows service and may not create global objects itself, so they are
 //! all made here first. The layouts are HIDMaestro's (`driver.h` and `hm_contract.h`, protocol 4).
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering::*, fence};
+use std::sync::{Mutex, OnceLock};
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
@@ -17,6 +17,8 @@ use windows::Win32::System::Pipes::*;
 use windows::Win32::System::Threading::*;
 use windows::core::Result;
 
+use crate::core::numbers::{Correction, Numbers};
+use crate::core::pid::BLOCK_FREE;
 use crate::core::wheel::REPORT_LEN;
 use crate::sys::{Handle, Wide};
 
@@ -149,8 +151,10 @@ mod output {
     pub const HEADER: usize = 8;
     pub const SIZE: usize = HEADER + SLOTS * SLOT;
     pub const MOST: usize = 256;
-    /// An output report, as opposed to a feature report.
     pub const FROM_GAME: u8 = 0;
+    /// The driver answered these already.
+    pub const FEATURE: u8 = 1;
+    pub const NEW_EFFECT: u8 = 0x11;
 }
 
 mod version {
@@ -173,6 +177,9 @@ mod state {
     pub const MANAGEMENT: usize = 15;
     pub const EFFECT: usize = 16;
     pub const FLAGS: usize = 17;
+    /// One bit for each effect number that is taken, and how many are.
+    pub const TAKEN: usize = 20;
+    pub const COUNT: usize = 24;
 }
 
 /// The version of HIDMaestro's own library whose protocol this follows.
@@ -189,6 +196,7 @@ pub struct Channel {
     output_name: String,
     seen: AtomicU32,
     state: Section,
+    numbers: Mutex<Numbers>,
     version: Section,
     /// Windows closes these when this program ends, however it ends. That is how the driver knows
     /// to let go of the pedals.
@@ -230,6 +238,7 @@ impl Channel {
             output_name: named("OutputEvent"),
             seen: AtomicU32::new(0),
             state,
+            numbers: Mutex::default(),
             version,
             _owner: owner,
         };
@@ -286,12 +295,39 @@ impl Channel {
             let length = usize::from(u16::from_le_bytes([head[2], head[3]])).min(output::MOST);
             self.output.read(slot + 8, &mut data[..length]);
             fence(Acquire);
-            if stamp.load(Relaxed) == number && head[0] == output::FROM_GAME {
-                take(head[1], &data[..length]);
+            if stamp.load(Relaxed) == number {
+                let mut numbers = self.numbers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                match (head[0], head[1]) {
+                    (output::FROM_GAME, id) => {
+                        self.correct(numbers.command(id, &data[..length]));
+                        take(id, &data[..length]);
+                    }
+                    (output::FEATURE, output::NEW_EFFECT) => {
+                        let correction = numbers.created(self.state.word(state::TAKEN).load(Acquire));
+                        self.correct(correction);
+                        if let Some(slot) = correction.replaced {
+                            take(BLOCK_FREE, &[slot]);
+                        }
+                    }
+                    _ => {}
+                }
             }
             seen = number;
         }
         self.seen.store(seen, Relaxed);
+    }
+
+    /// Brings the driver's list of effect numbers in order.
+    fn correct(&self, correction: Correction) {
+        let (taken, count) = (self.state.word(state::TAKEN), self.state.word(state::COUNT));
+        if correction.free != 0 {
+            let before = taken.fetch_and(!correction.free, SeqCst);
+            count.fetch_sub((before & correction.free).count_ones(), SeqCst);
+        }
+        if correction.take != 0 {
+            let before = taken.fetch_or(correction.take, SeqCst);
+            count.fetch_add((!before & correction.take).count_ones(), SeqCst);
+        }
     }
 
     /// The driver makes this event when it starts, so it is looked up on first use.
@@ -422,7 +458,7 @@ mod tests {
 
         let mut got = Vec::new();
         publish(&output, &bell, 1, 0, 0x15, &[1, 0x88, 0x13]);
-        publish(&output, &bell, 2, 1, 0x11, &[9]);
+        publish(&output, &bell, 2, 1, 0x13, &[9]);
         publish(&output, &bell, 3, 0, 0x1A, &[1, 1, 1]);
         channel.receive(0.5, &mut |id, data| got.push((id, data.to_vec())));
         assert_eq!(got, [(0x15, vec![1, 0x88, 0x13]), (0x1A, vec![1, 1, 1])], "feature reports are not for us");
@@ -432,6 +468,20 @@ mod tests {
         got.clear();
         channel.receive(0.5, &mut |id, data| got.push((id, data.to_vec())));
         assert_eq!((got.len(), got.last()), (output::SLOTS, Some(&(0x15, vec![200]))));
+
+        // The driver took numbers 1 to 3. The game gives one back, then resets the wheel.
+        channel.state.word(state::TAKEN).store(0b111, Release);
+        channel.state.word(state::COUNT).store(3, Release);
+        let taken = || (channel.state.word(state::TAKEN).load(Acquire), channel.state.word(state::COUNT).load(Acquire));
+        use crate::core::pid::{DEVICE_CONTROL, SET_EFFECT};
+        publish(&output, &bell, 201, 0, SET_EFFECT, &[2, 1]);
+        publish(&output, &bell, 202, 0, BLOCK_FREE, &[1]);
+        publish(&output, &bell, 203, 0, BLOCK_FREE, &[1]);
+        channel.receive(0.5, &mut |_, _| {});
+        assert_eq!(taken(), (0b110, 2));
+        publish(&output, &bell, 204, 0, DEVICE_CONTROL, &[4]);
+        channel.receive(0.5, &mut |_, _| {});
+        assert_eq!(taken(), (0b100, 1), "number 3 may be a new one, made after the reset");
 
         assert_eq!(channel.driver_protocols(), None);
         channel.version.word(version::DRIVER).store(4, Release);

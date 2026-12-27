@@ -1,11 +1,12 @@
 name: Release
 
-# A new version number in Cargo.toml is all it takes: this builds it and publishes the release.
+# A new version number in Cargo.toml is all it takes: once every check has passed on main, this builds
+# it and publishes the release. Versions with a dash, such as 2.1.0-rc.1, are not published.
 on:
-  push:
+  workflow_run:
+    workflows: [Check]
     branches: [main]
-    paths: [Cargo.toml]
-  workflow_dispatch:
+    types: [completed]
 
 permissions:
   contents: write
@@ -16,6 +17,10 @@ concurrency: release
 
 jobs:
   release:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_sha == github.sha
     runs-on: windows-latest
     defaults:
       run:
@@ -30,23 +35,26 @@ jobs:
         run: |
           version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if gh release view "v$version" > /dev/null 2>&1; then
+          if [[ $version == *-* ]]; then
+            echo "$version is not meant to be published."
+          elif gh release view "v$version" > /dev/null 2>&1; then
             echo "v$version is already out."
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: Swatinem/rust-cache@v2
-        if: steps.version.outputs.new
-
-      - name: Test and build
+      - name: Build
         if: steps.version.outputs.new
         run: |
-          cargo test --locked
-          cargo build --locked --release
+          cargo build --locked --release --bins
           mkdir out
           cp target/release/OpenFFBridge.exe out/
           cd out && sha256sum OpenFFBridge.exe > OpenFFBridge.exe.sha256
+
+      - name: See that it starts
+        if: steps.version.outputs.new
+        shell: pwsh
+        run: ./.github/start.ps1 out/OpenFFBridge.exe
 
       - name: Prove where the file comes from
         if: steps.version.outputs.new

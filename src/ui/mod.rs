@@ -82,8 +82,8 @@ fn close_now() {
     QUIT.set(true);
 }
 
-/// Shows the window and runs until it is closed.
-pub fn run(backend: impl FnOnce(HWND) -> Result<Arc<dyn Backend>, String>, settings: PathBuf) -> Result<(), String> {
+/// Shows the window and runs until it is closed. The answer is whether to start again.
+pub fn run(backend: impl FnOnce(HWND) -> Result<Arc<dyn Backend>, String>, settings: PathBuf) -> Result<bool, String> {
     let window = create().map_err(crate::sys::explain("Windows did not make a window"))?;
     let backend = backend(window)?;
     let place = window.0.expose_provenance();
@@ -135,10 +135,10 @@ pub fn run(backend: impl FnOnce(HWND) -> Result<Arc<dyn Backend>, String>, setti
     // SAFETY: the window outlives everything that uses it.
     unsafe {
         let _ = ShowWindow(window, SW_HIDE);
-        drop(MAIN.take());
+        let start_again = MAIN.take().is_some_and(|main| main.app.start_again);
         let _ = DestroyWindow(window);
+        Ok(start_again)
     }
-    Ok(())
 }
 
 /// Brings the window of a copy that is already running to the front.
@@ -282,6 +282,7 @@ impl Main {
             match Page::ALL.iter().find(|(_, name)| name.eq_ignore_ascii_case(&step)) {
                 Some((page, _)) => self.app.page = *page,
                 None if step == "start" => self.app.start(),
+                None if step == "again" => self.app.start_again = true,
                 None if step == "panic" => panic!("a pretend mistake"),
                 // SAFETY: none. It is there to see that a crash lets go of the wheel.
                 None => unsafe { std::ptr::null_mut::<u8>().write_volatile(0) },
@@ -290,6 +291,9 @@ impl Main {
         if self.app.update() {
             self.news_at = time;
             self.stale |= pages::is_live(self.app.page) || self.app.live.status != Status::Idle;
+        }
+        if self.app.start_again {
+            close_now();
         }
         if time - self.looked_at > 0.5 {
             self.looked_at = time;

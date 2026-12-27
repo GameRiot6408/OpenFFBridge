@@ -3,6 +3,7 @@
 //! checked with Windows' own DirectInput: controls, force, safety, unplugging, delays.
 //!
 //! `cargo run --release --example pc_check`, as administrator. Ends with code 1 if anything is off.
+//! `--install-hidhide` installs HidHide and checks only that.
 
 #[cfg(windows)]
 mod board;
@@ -10,6 +11,8 @@ mod board;
 mod bridge;
 #[cfg(windows)]
 mod game;
+#[cfg(windows)]
+mod hiding;
 #[cfg(windows)]
 mod wheel;
 
@@ -21,7 +24,24 @@ fn main() {
 #[cfg(windows)]
 fn main() {
     use openffbridge::sys::{hidhide, maestro::driver};
+    // Some checks need a second program, and this one plays that part as well.
+    let other = |what: &str| std::env::args().any(|a| a == what);
+    let end = |ok: bool| std::process::exit(i32::from(!ok));
+    if other("--game") {
+        let result = bridge::be_a_game();
+        if let Err(problem) = &result {
+            println!("      The game says: {problem}");
+        }
+        end(result.is_ok());
+    }
+    if other("--see") {
+        end(hiding::see());
+    }
+    if other("--hold") {
+        end(hiding::hold());
+    }
 
+    openffbridge::sys::crash::prepare(|text| println!("{text}"));
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(300));
         println!("\nNOT RIGHT: it hangs.");
@@ -30,8 +50,16 @@ fn main() {
     println!("OpenFFBridge {} on {}", env!("CARGO_PKG_VERSION"), openffbridge::sys::windows_version());
     println!("HidHide: {:?}", hidhide::state());
     println!("Driver installed before: {}", driver::is_installed());
-    plugged_in();
-    let result = game::Game::new().and_then(|game| wheel::check(&game).and_then(|()| bridge::check(&game)));
+    let result = game::Game::new().and_then(|game| {
+        // HidHide only knows programs that were started after it, so this is a run of its own.
+        if other("--install-hidhide") {
+            return hiding::install(&game);
+        }
+        plugged_in();
+        wheel::check(&game)?;
+        bridge::check(&game)?;
+        hiding::check(&game)
+    });
     if let Err(problem) = result {
         expect("the whole check", false, problem);
     }

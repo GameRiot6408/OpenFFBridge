@@ -47,6 +47,18 @@ impl Node {
         if result == CR_SUCCESS { (status.0 & DN_STARTED.0 != 0, problem.0) } else { (false, 0) }
     }
 
+    /// The drivers that take part in it, such as `\Driver\HidUsb`.
+    pub fn drivers(self) -> Vec<String> {
+        let mut buffer = [0u16; 1024];
+        let mut size = size_of_val(&buffer) as u32;
+        let place = buffer.as_mut_ptr().cast();
+        // SAFETY: the size matches the buffer.
+        let result = unsafe {
+            CM_Get_DevNode_PropertyW(self.0, &DEVPKEY_Device_Stack, &mut Default::default(), Some(place), &mut size, 0)
+        };
+        if result == CR_SUCCESS { split_list(&buffer[..size as usize / 2]) } else { Vec::new() }
+    }
+
     pub fn hardware_ids(self) -> Vec<String> {
         let mut buffer = [0u16; 1024];
         let mut size = size_of_val(&buffer) as u32;

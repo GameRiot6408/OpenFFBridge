@@ -11,6 +11,7 @@ pub mod reg;
 pub mod trust;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_MODE, OPEN_EXISTING};
 use windows::core::PCWSTR;
 
 /// Text the way Windows wants it. Keep it alive while a pointer to it is in use.
@@ -82,6 +83,13 @@ impl Drop for Handle {
             let _ = unsafe { CloseHandle(self.0) };
         }
     }
+}
+
+/// Opens a device by its path. Without any `access` it can still be asked for its name.
+fn open_device(path: &str, access: u32, share: FILE_SHARE_MODE) -> windows::core::Result<Handle> {
+    let path = Wide::new(path);
+    // SAFETY: the path outlives the call.
+    unsafe { CreateFileW(path.ptr(), access, share, None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None) }.map(Handle)
 }
 
 /// "What went wrong", with Windows' own words behind it.

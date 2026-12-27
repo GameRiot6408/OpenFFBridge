@@ -10,9 +10,9 @@ use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, Error, PWSTR, Result as Win, w};
+use windows::core::{BOOL, Error, PWSTR, Result as Win};
 
-use super::{Handle, Wide, reg, split_list, text};
+use super::{Handle, Wide, open_device, pnp, reg, split_list, text};
 use crate::core::config::Config;
 use crate::core::hiding::{Changes, Settings};
 
@@ -53,10 +53,21 @@ pub fn state() -> State {
     }
 }
 
+/// Everything the user can set in HidHide's own window.
+pub fn settings() -> Result<Settings, String> {
+    Control::open_politely()?.read().map_err(failed)
+}
+
 /// Hides devices, given by their instance ids, from every other program.
 pub fn hide(devices: &[String]) -> Result<(), String> {
     let control = Control::open_politely()?;
     undo_last(&control).map_err(failed)?;
+    for device in devices {
+        // It only watches what was plugged in after it was installed. A restart counts as that.
+        if !is_watched(device) && (pnp::restart(device) != Ok(true) || !is_watched(device)) {
+            return Err("HidHide does not watch your devices yet. Restart your PC once.".into());
+        }
+    }
 
     let before = control.read().map_err(failed)?;
     let for_now = control.send(ADD_FOR_NOW, Wide::list(devices).bytes()).is_ok();
@@ -66,11 +77,11 @@ pub fn hide(devices: &[String]) -> Result<(), String> {
     fs::create_dir_all(folder()).and_then(|()| fs::write(note_file(), note)).map_err(|e| format!("HidHide: {e}"))?;
 
     control.write(&before, &wanted).map_err(failed)?;
-    if control.read().is_ok_and(|now| now.is_same(&wanted)) {
-        Ok(())
-    } else {
-        Err("HidHide did not accept the change. Restart your PC and try again.".into())
+    if !control.read().is_ok_and(|now| now.is_same(&wanted)) {
+        undo_last(&control).map_err(failed)?;
+        return Err("HidHide did not accept the change. Restart your PC and try again.".into());
     }
+    Ok(())
 }
 
 /// Shows them again. Also cleans up after a crash, so it is called once at every start.
@@ -80,6 +91,12 @@ pub fn unhide() -> Result<(), String> {
     }
     let control = Control::open_politely()?;
     undo_last(&control).map_err(failed)
+}
+
+fn is_watched(device: &str) -> bool {
+    let drivers = pnp::Node::find(device).map(pnp::Node::drivers).unwrap_or_default();
+    // Without a list, it is either not plugged in or this Windows does not tell.
+    drivers.is_empty() || drivers.iter().any(|driver| driver.eq_ignore_ascii_case(r"\Driver\HidHide"))
 }
 
 fn undo_last(control: &Control) -> Win<()> {
@@ -129,19 +146,7 @@ struct Control(Handle);
 
 impl Control {
     fn open() -> Win<Self> {
-        // SAFETY: opening by name.
-        unsafe {
-            CreateFileW(
-                w!(r"\\.\HidHide"),
-                GENERIC_READ.0,
-                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                None,
-                OPEN_EXISTING,
-                FILE_ATTRIBUTE_NORMAL,
-                None,
-            )
-        }
-        .map(|handle| Self(Handle(handle)))
+        open_device(r"\\.\HidHide", GENERIC_READ.0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE).map(Self)
     }
 
     /// Closes HidHide's own window if that is in the way.
@@ -244,15 +249,17 @@ fn close_client() {
     let _ = unsafe { EnumWindows(Some(visit), LPARAM(0)) };
 }
 
-/// Whether some program, this one included, has a device open right now.
+/// Whether some program, this one included, has a device open right now. On newer versions of
+/// Windows its own Explorer always does.
 pub fn is_open(path: &str) -> bool {
-    let path = Wide::new(path);
-    // SAFETY: asking for it alone fails if anybody has it already. It is closed again at once.
-    let alone = unsafe {
-        CreateFileW(path.ptr(), GENERIC_READ.0, FILE_SHARE_NONE, None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None)
-    };
-    match alone.map(Handle) {
-        Ok(_) => false,
-        Err(e) => e.code() == ERROR_SHARING_VIOLATION.to_hresult(),
-    }
+    // Asking for it alone fails if anybody has it already. It is closed again at once.
+    let alone = open_device(path, GENERIC_READ.0, FILE_SHARE_NONE);
+    alone.is_err_and(|e| e.code() == ERROR_SHARING_VIOLATION.to_hresult())
+}
+
+/// Whether this program cannot open a device either. HidHide learns the name of a program when that
+/// starts, so one that was open before HidHide was installed stays a stranger to it.
+pub fn is_refused(path: &str) -> bool {
+    let result = open_device(path, GENERIC_READ.0, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    result.is_err_and(|e| e.code() == ERROR_ACCESS_DENIED.to_hresult())
 }

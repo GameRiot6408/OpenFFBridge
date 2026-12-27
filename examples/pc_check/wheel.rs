@@ -100,8 +100,8 @@ fn inputs(wheel: &VirtualWheel, id: &DIDEVICEINSTANCEW) -> Result<(), String> {
         ("steering is X", WheelState { steering: 1.0, ..base }, 0),
         ("throttle is Z", WheelState { accelerator: 1.0, ..base }, 2),
         ("brake is Rz", WheelState { brake: 1.0, ..base }, 5),
-        ("handbrake is the first slider (dial)", WheelState { handbrake: 1.0, ..base }, 6),
-        ("clutch is the second slider", WheelState { clutch: 1.0, ..base }, 7),
+        ("clutch is the first slider", WheelState { clutch: 1.0, ..base }, 6),
+        ("handbrake is the second (the dial)", WheelState { handbrake: 1.0, ..base }, 7),
     ];
     for (what, state, axis) in cases {
         let seen = show(&state).axes;
@@ -169,6 +169,12 @@ struct Base<'a> {
 }
 
 impl Base<'_> {
+    /// Takes in what is there already.
+    fn take(&mut self) {
+        let decoder = &mut self.decoder;
+        self.wheel.receive(0.0, &mut |id, data| _ = decoder.report(id, data, now()));
+    }
+
     /// Takes in everything until it has been quiet for a moment.
     fn listen(&mut self) -> usize {
         let mut count = 0;
@@ -202,7 +208,8 @@ fn directions(device: &IDirectInputDevice8W, motors: &[u32], base: &mut Base) ->
     let cartesian = DIEFF_CARTESIAN;
     let mut cases: Vec<(String, u32, Vec<i32>, i32, f64)> = vec![
         ("one axis, +1".into(), cartesian, vec![1], 5_000, 5_000.0),
-        ("one axis, -1".into(), cartesian, vec![-1], 5_000, -5_000.0),
+        // With a single axis Windows ignores the direction, with every wheel.
+        ("one axis, -1".into(), cartesian, vec![-1], 5_000, 5_000.0),
         ("one axis, +1, negative push".into(), cartesian, vec![1], -5_000, -5_000.0),
         ("one axis, 0".into(), cartesian, vec![0], 5_000, 5_000.0),
     ];
@@ -337,21 +344,34 @@ fn kinds(device: &IDirectInputDevice8W, motors: &[u32], base: &mut Base) -> Resu
 fn many(device: &IDirectInputDevice8W, motors: &[u32], base: &mut Base) -> Result<(), String> {
     println!("    A lot at once:");
     let (mut axes, mut direction) = (motors[..1].to_vec(), vec![1]);
-    let mut effects = Vec::new();
-    for i in 0..32 {
-        let mut push = DICONSTANTFORCE { lMagnitude: i * 10 };
-        let mut description = describe(DIEFF_CARTESIAN, &mut axes, &mut direction, &mut push);
-        match create(device, &GUID_ConstantForce, &mut description) {
-            Ok(effect) => effects.push(effect),
-            Err(_) => break,
+    let mut make = |strength: i32| {
+        let mut push = DICONSTANTFORCE { lMagnitude: strength };
+        create(device, &GUID_ConstantForce, &mut describe(DIEFF_CARTESIAN, &mut axes, &mut direction, &mut push))
+    };
+    // A game may make a new effect for every bump.
+    let mut bumps = 0;
+    for i in 0..200 {
+        if make(i).is_err() {
+            break;
         }
+        bumps += 1;
+        base.take();
     }
     base.listen();
-    expect("effects on the wheel at the same time", effects.len() == 32, effects.len());
-    let Some(effect) = effects.first() else { return Ok(()) };
+    expect("one new effect after the other", bumps == 200, bumps);
+    let mut effects = Vec::new();
+    for i in 0..40 {
+        // With more than 32 at once, the idle ones lose their place.
+        effects.extend(make(i * 10));
+        base.take();
+    }
+    base.listen();
+    expect("effects at the same time", effects.len() == 40, effects.len());
+    let Some(effect) = effects.last() else { return Ok(()) };
     // SAFETY: a live effect.
     unsafe { effect.Start(1, 0) }.map_err(|e| e.to_string())?;
     base.listen();
+    let (mut axes, mut direction) = (motors[..1].to_vec(), vec![1]);
 
     // A game changes the strength up to a thousand times a second.
     let begin = now();
@@ -362,8 +382,7 @@ fn many(device: &IDirectInputDevice8W, motors: &[u32], base: &mut Base) -> Resul
         // SAFETY: everything outlives the call.
         unsafe { effect.SetParameters(&mut description, DIEP_TYPESPECIFICPARAMS | DIEP_NORESTART) }
             .map_err(|e| e.to_string())?;
-        let decoder = &mut base.decoder;
-        base.wheel.receive(0.0, &mut |id, data| _ = decoder.report(id, data, now()));
+        base.take();
     }
     let each = (now() - begin) * 1e6 / f64::from(CHANGES);
     base.listen();

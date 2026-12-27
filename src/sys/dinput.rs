@@ -11,13 +11,11 @@ use std::time::Duration;
 
 use windows::Win32::Devices::HumanInterfaceDevice::*;
 use windows::Win32::Foundation::{HANDLE, HINSTANCE, HWND};
-use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
-};
+use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::core::{BOOL, GUID, Interface, PCWSTR};
 
-use super::{Handle, Movable, Wide, explain, text};
+use super::{Movable, explain, open_device, text};
 use crate::core::devices::Found;
 use crate::core::mapping::{AXES, POVS, Reading};
 use crate::core::mixer::Scaled;
@@ -79,8 +77,7 @@ impl DirectInput {
         Ok(Self { api: Movable(api.ok_or("DirectInput is missing.")?), known: Mutex::default() })
     }
 
-    /// Lists what is plugged in. Details are only read once for each device.
-    pub fn scan(&self) -> Vec<Found> {
+    fn attached(&self) -> Vec<DIDEVICEINSTANCEW> {
         unsafe extern "system" fn each(device: *mut DIDEVICEINSTANCEW, list: *mut c_void) -> BOOL {
             // SAFETY: DirectInput passes a valid device, and `list` is the vector below.
             unsafe { (*list.cast::<Vec<DIDEVICEINSTANCEW>>()).push(*device) };
@@ -91,7 +88,12 @@ impl DirectInput {
         let _ = unsafe {
             self.api.0.EnumDevices(DI8DEVCLASS_GAMECTRL, Some(each), (&raw mut attached).cast(), DIEDFL_ATTACHEDONLY)
         };
+        attached
+    }
 
+    /// Lists what is plugged in. Details are only read once for each device.
+    pub fn scan(&self) -> Vec<Found> {
+        let attached = self.attached();
         let mut known = self.known.lock().unwrap_or_else(|p| p.into_inner());
         known.retain(|guid, _| attached.iter().any(|d| d.guidInstance == *guid));
         attached
@@ -100,11 +102,39 @@ impl DirectInput {
             .collect()
     }
 
+    /// Where Windows' own functions find a device.
+    pub fn path(&self, guid: &GUID) -> Option<String> {
+        interface_path(&self.create(guid).ok()?)
+    }
+
     fn create(&self, guid: &GUID) -> windows::core::Result<IDirectInputDevice8W> {
         let mut device = None;
         // SAFETY: plain creation, the out pointer is valid.
         unsafe { self.api.0.CreateDevice(guid, &mut device, None)? };
         device.ok_or_else(windows::core::Error::empty)
+    }
+
+    /// Windows numbers all controllers. Two wheels with the same number take the force feedback away
+    /// from each other, even in different programs, and that happens to wheels that were never
+    /// plugged in together before. Windows only notices and changes it when it lists both.
+    fn create_apart(&self, guid: &GUID) -> windows::core::Result<IDirectInputDevice8W> {
+        let mut device = self.create(guid)?;
+        for _ in 0..50 {
+            let attached = self.attached();
+            let others = attached.iter().filter(|d| d.guidInstance != *guid);
+            let virtual_wheels = others.filter_map(|d| self.create(&d.guidInstance).ok()).filter(|device| {
+                // Reading its path needs no rights, and takes less time than anything else about it.
+                interface_path(device).as_deref().is_some_and(is_virtual)
+            });
+            let taken: Vec<Option<u32>> = virtual_wheels.map(|device| number(&device)).collect();
+            // What it was before the listing may have changed by it.
+            device = self.create(guid)?;
+            if !taken.contains(&number(&device)) {
+                break;
+            }
+            sleep(Duration::from_millis(20));
+        }
+        Ok(device)
     }
 
     /// `None` for our own virtual wheel.
@@ -152,7 +182,7 @@ impl DirectInput {
 
     pub fn open_wheel(&self, guid: &str, window: HWND) -> Result<Box<dyn Wheel>, String> {
         let guid = parse_guid(guid).filter(|_| !LET_GO.load(SeqCst)).ok_or("Your wheel is not connected.")?;
-        let device = self.create(&guid).map_err(|_| "Your wheel is not connected.")?;
+        let device = self.create_apart(&guid).map_err(|_| "Your wheel is not connected.")?;
         prepare(&device).map_err(explain("Could not prepare your wheel"))?;
         // SAFETY: `window` belongs to this process and outlives the wheel.
         unsafe {
@@ -546,6 +576,16 @@ unsafe fn set_number(device: &IDirectInputDevice8W, number: usize, value: u32) -
     unsafe { device.SetProperty(property(number), &mut data.diph) }
 }
 
+fn number(device: &IDirectInputDevice8W) -> Option<u32> {
+    let mut data = DIPROPDWORD { diph: header::<DIPROPDWORD>(), dwData: 0 };
+    // SAFETY: the structure announces its own size.
+    unsafe {
+        device.GetProperty(property(15 /* joystick id */), &mut data.diph)
+    }
+    .ok()
+    .map(|()| data.dwData)
+}
+
 fn interface_path(device: &IDirectInputDevice8W) -> Option<String> {
     let mut data =
         DIPROPGUIDANDPATH { diph: header::<DIPROPGUIDANDPATH>(), guidClass: GUID::zeroed(), wszPath: [0; 260] };
@@ -558,19 +598,12 @@ fn interface_path(device: &IDirectInputDevice8W) -> Option<String> {
 }
 
 fn is_virtual(path: &str) -> bool {
-    let wide = Wide::new(path);
+    let Ok(file) = open_device(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE) else { return false };
     let mut serial = [0u16; 64];
-    // SAFETY: no access rights are asked for, so this only opens the device to ask its name.
-    unsafe {
-        let share = FILE_SHARE_READ | FILE_SHARE_WRITE;
-        let Ok(file) = CreateFileW(wide.ptr(), 0, share, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None)
-        else {
-            return false;
-        };
-        let file = Handle(file);
-        HidD_GetSerialNumberString(file.0, serial.as_mut_ptr().cast(), size_of_val(&serial) as u32) != 0
-            && text(&serial).starts_with(VIRTUAL_SERIAL)
-    }
+    // SAFETY: the size matches the buffer.
+    let known =
+        unsafe { HidD_GetSerialNumberString(file.0, serial.as_mut_ptr().cast(), size_of_val(&serial) as u32) } != 0;
+    known && text(&serial).starts_with(VIRTUAL_SERIAL)
 }
 
 fn objects(device: &IDirectInputDevice8W, kind: u32) -> Vec<DIDEVICEOBJECTINSTANCEW> {
@@ -603,7 +636,9 @@ fn axis_mask(device: &IDirectInputDevice8W) -> u8 {
 
 /// The motor to drive. Steering is X, but some wheels only offer another axis.
 fn force_axis(device: &IDirectInputDevice8W) -> Option<u32> {
-    let motors = objects(device, DIDFT_FFACTUATOR);
+    // Asked for motors only, Windows finds none. They are axes that can push.
+    let mut motors = objects(device, DIDFT_AXIS);
+    motors.retain(|axis| axis.dwType & DIDFT_FFACTUATOR != 0);
     let steering = motors.iter().find(|m| m.guidType == GUID_XAxis).or(motors.first())?;
     Some(steering.dwType)
 }

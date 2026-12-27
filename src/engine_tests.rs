@@ -189,8 +189,9 @@ fn until(what: &str, check: impl Fn() -> bool) {
 fn running(pc: &Pc, engine: &Engine) {
     until("connecting", || engine.live().inputs[0].is_some());
     engine.start();
-    until("starting", || engine.status() == Status::Running && engine.live().force_ready);
-    until("opening it again", || pc.open.load(Acquire) == 1 && engine.live().inputs[0].is_some());
+    until("starting", || engine.status() == Status::Running);
+    assert_eq!(pc.open.load(Acquire), 1, "it is open again before a game can miss it");
+    until("everything", || engine.live().force_ready && engine.live().inputs[0].is_some());
     assert_eq!(*lock(&pc.hidden), ["port 1"]);
 }
 

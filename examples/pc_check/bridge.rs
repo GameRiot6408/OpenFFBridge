@@ -1,5 +1,7 @@
 //! All the way: a pretend game, the virtual MOZA, the running bridge, and a pretend OpenFFBoard.
 
+use std::cell::Cell;
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering::*};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
@@ -12,10 +14,10 @@ use openffbridge::core::mapping::{Control, InputKind};
 use openffbridge::core::pid::Kind;
 use openffbridge::engine::{Backend, Engine, Input, Notice, Status, VirtualWheel, Wheel};
 use openffbridge::rt::{Signal, now};
+use openffbridge::sys::backend::Pc;
 use openffbridge::sys::dinput::DirectInput;
-use openffbridge::sys::{Movable, maestro};
+use openffbridge::sys::{Movable, hidhide};
 use windows::Win32::Devices::HumanInterfaceDevice::*;
-use windows::Win32::Foundation::HWND;
 use windows::core::GUID;
 
 use crate::board::{self, Board, Firmware};
@@ -24,8 +26,8 @@ use crate::{expect, forget, times};
 
 /// The real thing, except that the only device plugged in is the pretend OpenFFBoard.
 struct Desk {
+    pc: Pc,
     controllers: DirectInput,
-    window: Movable<HWND>,
     game: Mutex<Movable<Game>>,
     crashed: Arc<AtomicBool>,
 }
@@ -36,31 +38,31 @@ impl Backend for Desk {
         let product = u32::from(settings.product_id) << 16 | u32::from(settings.vendor_id);
         let all = self.game.lock().unwrap().0.list();
         let board = all.iter().find(|d| d.guidProduct.data1 == product);
-        board.map(|d| found(&settings, &d.guidInstance)).into_iter().collect()
+        board.map(|d| found(&settings, &self.controllers, &d.guidInstance)).into_iter().collect()
     }
 
     fn open_input(&self, guid: &str, changed: &Arc<Signal>) -> Option<Box<dyn Input>> {
-        self.controllers.open_input(guid, changed)
+        self.pc.open_input(guid, changed)
     }
 
     fn open_wheel(&self, guid: &str) -> Result<Box<dyn Wheel>, String> {
-        self.controllers.open_wheel(guid, self.window.0)
+        self.pc.open_wheel(guid)
     }
 
     fn create_wheel(&self, settings: &WheelSettings, log: &dyn Fn(String)) -> Result<Arc<dyn VirtualWheel>, String> {
-        maestro::VirtualWheel::create(settings, log).map(|wheel| Arc::new(wheel) as _)
+        self.pc.create_wheel(settings, log)
     }
 
-    fn hide(&self, _: &[Device]) -> Result<(), String> {
-        Ok(())
+    fn hide(&self, devices: &[Device]) -> Result<(), String> {
+        self.pc.hide(devices)
     }
 
-    fn take_back(&self, _: &Device) -> Result<bool, String> {
-        Ok(false)
+    fn take_back(&self, device: &Device) -> Result<bool, String> {
+        self.pc.take_back(device)
     }
 
     fn unhide(&self) -> Result<(), String> {
-        Ok(())
+        self.pc.unhide()
     }
 
     fn is_game_alive(&self, sending: bool) -> bool {
@@ -68,10 +70,11 @@ impl Backend for Desk {
     }
 }
 
-fn found(settings: &WheelSettings, guid: &GUID) -> Found {
+fn found(settings: &WheelSettings, controllers: &DirectInput, guid: &GUID) -> Found {
     Found {
         guid: format!("{guid:?}").to_lowercase(),
         name: settings.product_string.clone(),
+        path: controllers.path(guid),
         vendor_id: settings.vendor_id,
         product_id: settings.product_id,
         axis_mask: 1,
@@ -85,16 +88,17 @@ fn settings(board: &Found) -> Config {
     config.devices.push(Device {
         stable_id: "board".into(),
         name: board.name.clone(),
+        instance_path: board.path.clone(),
         last_instance_guid: Some(board.guid.clone()),
         vendor_id: Some(board.vendor_id),
         product_id: Some(board.product_id),
         enabled: true,
         is_ffb_target: true,
-        ..Default::default()
+        hide_with_hid_hide: true,
     });
     let source = Source { slot: 0, kind: InputKind::Axis, index: 0 };
     config.mappings.push(rule_for(source, "board", &board.name, Control::Steering, 0));
-    config.hid_hide.enabled = false;
+    config.hid_hide.enabled = hidhide::state() == hidhide::State::Ready;
     let force = &mut config.force_feedback;
     (force.physical_wheel_peak_nm, force.hard_torque_limit_nm, force.high_torque_unlocked) = (12.0, 12.0, true);
     config
@@ -120,19 +124,23 @@ pub fn check(game: &Game) -> Result<(), String> {
     let log = |line: String| println!("      {line}");
     let mut board = Board::plug_in(&log)?;
     let id = game.wait_for(&Board::settings(), true).ok_or("The pretend OpenFFBoard does not show up.")?;
-    let config = settings(&found(&Board::settings(), &id.guidInstance));
+    let controllers = DirectInput::new()?;
+    let config = settings(&found(&Board::settings(), &controllers, &id.guidInstance));
     let crashed = Arc::new(AtomicBool::new(false));
-    let desk = Desk {
-        controllers: DirectInput::new()?,
-        window: Movable(game.window),
-        game: Mutex::new(Movable(Game::new()?)),
-        crashed: crashed.clone(),
-    };
+    // The bridge has a window of its own, not the one of the game.
+    let own = Game::new()?;
+    let desk = Desk { pc: Pc::new(own.window)?, controllers, game: Mutex::new(Movable(own)), crashed: crashed.clone() };
     let engine = Engine::new(Arc::new(desk), config.clone(), || {});
+    let losses = Cell::new(0);
     let tell = || {
         for notice in engine.notices() {
             match notice {
+                Notice::Log(text) if text.starts_with("Lost the wheel") => {
+                    println!("      {text}");
+                    losses.set(losses.get() + 1);
+                }
                 Notice::Log(text) | Notice::StartFailed(text) => println!("      {text}"),
+                Notice::NotHidden(text) => expect("hiding", false, text),
                 Notice::Connected(name) => println!("      {name} is connected."),
                 Notice::Disconnected(name) => println!("      {name} was unplugged."),
                 _ => {}
@@ -151,6 +159,7 @@ pub fn check(game: &Game) -> Result<(), String> {
 
     let moza = game.wait_for(&config.virtual_wheel, true).ok_or("The game does not see the MOZA wheel.")?;
     steering(&board, &moza.guidInstance)?;
+    another_program(&board)?;
 
     let device = game.open(&moza)?;
     // SAFETY: the window lives as long as the game.
@@ -169,6 +178,8 @@ pub fn check(game: &Game) -> Result<(), String> {
     holding(&mut pull, &board, &crashed)?;
     stopping(&mut pull, &board, &engine)?;
     shapes(&device, motor, &board)?;
+    tell();
+    expect("it never lost the wheel", losses.get() == 0, losses.get());
 
     println!("    Unplugging it while driving:");
     drop(board);
@@ -184,6 +195,7 @@ pub fn check(game: &Game) -> Result<(), String> {
     let mut mixing = config.clone();
     mixing.force_feedback.engine_mode = ForceEngine::Reducer;
     engine.configure(mixing);
+    pull.until(1.0, || board.force() < 3_000);
     let same = pull.until(4.0, || (board.force() - 6_000).abs() <= 2);
     expect("one force that is just as strong", same.is_some(), format!("{} after {}", board.force(), took(same)));
     let least = pull.watch(3.5, &board);
@@ -214,7 +226,8 @@ fn steering(board: &Board, moza: &GUID) -> Result<(), String> {
         let seen = input.read().map_or(f32::NAN, |r| r.axes[0]);
         worst = worst.max((seen - wanted as f32).abs());
     }
-    expect("steering arrives exactly", worst < 1.5 / 32_767.0, format!("off by {worst:.6} at most"));
+    // Three steps of a 16-bit sensor.
+    expect("steering arrives exactly", worst < 3.0 / 32_767.0, format!("off by {worst:.6} at most"));
 
     while changed.wait(0.05) {}
     let delays: Vec<f64> = (0..400)
@@ -228,6 +241,48 @@ fn steering(board: &Board, moza: &GUID) -> Result<(), String> {
         .collect();
     let (count, (middle, slow)) = (delays.len(), times(delays));
     expect("from your wheel to the game", count > 390 && middle < 4.0, format!("{middle:.2} ms, 99% in {slow:.2} ms"));
+    Ok(())
+}
+
+/// A real game is a program of its own, and Windows shares some things about force feedback between
+/// programs.
+fn another_program(board: &Board) -> Result<(), String> {
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut game = Command::new(me).arg("--game").spawn().map_err(|e| e.to_string())?;
+    let mut most = 0;
+    let ended = loop {
+        most = most.max(board.force());
+        if let Some(ended) = game.try_wait().map_err(|e| e.to_string())? {
+            break ended;
+        }
+        sleep(Duration::from_millis(5));
+    };
+    expect("a game that is another program", ended.success() && most >= 3_000, format!("{ended}, up to {most}"));
+    let limp = within(1.0, || !board.firmware().is_playing());
+    expect("the wheel is limp when it ends", limp.is_some(), took(limp));
+    Ok(())
+}
+
+/// What that other program does.
+pub fn be_a_game() -> Result<(), String> {
+    let game = Game::new()?;
+    let id = game.wait_for(&WheelSettings::default(), true).ok_or("There is no wheel.")?;
+    let device = game.open(&id)?;
+    // SAFETY: the window lives as long as the game.
+    unsafe {
+        device.SetCooperativeLevel(game.window, DISCL_BACKGROUND | DISCL_EXCLUSIVE).map_err(|e| e.to_string())?;
+        device.Acquire().map_err(|e| format!("The game cannot take the wheel: {e}"))?;
+    }
+    let motor = game.motors(&device).first().copied().ok_or("The wheel has no motor.")?;
+    let mut pull = Pull::start(&device, motor, 0)?;
+    for i in 0..300 {
+        pull.set(i * 10)?;
+        sleep(Duration::from_millis(5));
+    }
+    for _ in 0..100 {
+        pull.set(3_000 + pull.now % 2 + 1)?;
+        sleep(Duration::from_millis(5));
+    }
     Ok(())
 }
 

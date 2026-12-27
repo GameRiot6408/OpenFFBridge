@@ -8,17 +8,21 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::os::windows::fs::OpenOptionsExt;
 use std::process::Command;
+use std::thread::sleep;
+use std::time::Duration;
 
 use windows::Win32::Networking::WinHttp::*;
 use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
 use windows::core::{Error, GUID, HSTRING, PCWSTR, w};
 
-use super::{Wide, explain, trust};
+use super::{Wide, explain, hidhide, trust};
 use crate::core::hiding::{LATEST_RELEASE, Release};
 
 const PUBLISHER: &str = "Nefarius Software Solutions";
 /// The real one is about 5 MB. Anything far bigger is not it.
 const LARGEST: usize = 100 << 20;
+/// Seconds that HidHide has to be working before its installer is no longer waited for.
+const READY_AFTER: u32 = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Installed {
@@ -57,10 +61,23 @@ pub fn install_hidhide(progress: &dyn Fn(&str, f32)) -> Result<Installed, String
         }
 
         progress("Installing HidHide. This can take a minute…", 1.0);
-        let status = Command::new(&file)
+        let mut setup = Command::new(&file)
             .args(["/exenoui", "/qn", "/norestart"])
-            .status()
+            .spawn()
             .map_err(|e| format!("The HidHide installer did not start: {e}"))?;
+        let mut ready = 0;
+        let status = loop {
+            if let Some(status) = setup.try_wait().map_err(|e| format!("The HidHide installer got lost: {e}"))? {
+                break status;
+            }
+            sleep(Duration::from_secs(1));
+            // Its last step sets up its updater, and that can hang. Everything that counts is there by
+            // then, so it may finish on its own.
+            ready = if hidhide::state() == hidhide::State::Ready { ready + 1 } else { 0 };
+            if ready == READY_AFTER {
+                return Ok(Installed::Ready);
+            }
+        };
         match status.code() {
             Some(0) => Ok(Installed::Ready),
             Some(3010 | 1641) => Ok(Installed::RestartNeeded),

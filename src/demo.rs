@@ -2,7 +2,8 @@
 //! `cargo run --features demo -- --demo`
 //!
 //! For filming it, the variable `OPENFFBRIDGE_DEMO` can hold a little script, such as
-//! `start@3,force@9`: seconds after the beginning, and what to do then. `panic` and `fault` crash it.
+//! `start@3,force@9`: seconds after the beginning, and what to do then. `panic` and `fault` crash it,
+//! `again` ends it and starts it again.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::*};

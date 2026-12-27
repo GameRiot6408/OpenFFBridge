@@ -59,6 +59,9 @@ pub struct Editing {
     pub session: Option<Session>,
 }
 
+/// This program starts itself with this after it has installed HidHide.
+pub const HIDHIDE_IS_NEW: &str = "--hidhide-is-new";
+
 /// How far the installation of HidHide is.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Installing {
@@ -86,6 +89,8 @@ pub struct App {
     pub looked: bool,
     pub hidhide: hidhide::State,
     pub installing: Arc<Mutex<Installing>>,
+    /// The program should end and start again.
+    pub start_again: bool,
     path: PathBuf,
     save_at: Option<f64>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -118,11 +123,16 @@ impl App {
             looked: false,
             hidhide: hidhide::state(),
             installing: Arc::default(),
+            start_again: false,
             path,
             save_at: None,
             wake,
         };
         app.note(format!("OpenFFBridge {} on {}", env!("CARGO_PKG_VERSION"), sys::windows_version()));
+        if std::env::args().any(|a| a == HIDHIDE_IS_NEW) {
+            app.page = Page::Devices;
+            app.say("HidHide is installed and ready.", Tone::Good);
+        }
         if let Some(trouble) = trouble {
             app.say(trouble, Tone::Problem);
         }
@@ -328,7 +338,9 @@ impl App {
             Ok(needs_restart) if needs_restart || self.hidhide != hidhide::State::Ready => {
                 self.say("HidHide is installed. Restart your PC once, then it works.", Tone::Good);
             }
-            Ok(_) => self.say("HidHide is installed and ready.", Tone::Good),
+            // It only knows programs that were started after it.
+            Ok(_) if self.live.status == Status::Idle => self.start_again = true,
+            Ok(_) => self.say("HidHide is installed. Close OpenFFBridge and open it again to use it.", Tone::Good),
             Err(problem) => self.say(problem, Tone::Problem),
         }
     }

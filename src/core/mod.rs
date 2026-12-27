@@ -9,6 +9,7 @@ pub mod forces;
 pub mod hiding;
 pub mod mapping;
 pub mod mixer;
+pub mod numbers;
 pub mod pid;
 pub mod safety;
 pub mod wheel;

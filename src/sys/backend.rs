@@ -51,7 +51,14 @@ impl engine::Backend for Pc {
 
     fn hide(&self, devices: &[Device]) -> Result<(), String> {
         let instances: Vec<String> = devices.iter().filter_map(instance).collect();
-        hidhide::hide(&instances)
+        hidhide::hide(&instances)?;
+        if devices.iter().filter_map(|d| d.instance_path.as_deref()).any(hidhide::is_refused) {
+            hidhide::unhide()?;
+            return Err("Nothing is hidden, because HidHide does not know OpenFFBridge yet. Close OpenFFBridge and \
+                        open it again."
+                .into());
+        }
+        Ok(())
     }
 
     fn take_back(&self, device: &Device) -> Result<bool, String> {
