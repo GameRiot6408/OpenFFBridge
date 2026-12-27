@@ -87,35 +87,6 @@ fn has(list: &[String], item: &str) -> bool {
     list.iter().any(|x| x.eq_ignore_ascii_case(item))
 }
 
-/// The official HidHide installer, as GitHub's "latest release" lists it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Release {
-    pub file: String,
-    pub url: String,
-    pub sha256: Option<String>,
-}
-
-pub const LATEST_RELEASE: &str = "https://api.github.com/repos/nefarius/HidHide/releases/latest";
-const DOWNLOADS: &str = "https://github.com/nefarius/HidHide/releases/download/";
-
-impl Release {
-    pub fn parse(text: &str) -> Option<Self> {
-        let release: Value = serde_json::from_str(text).ok()?;
-        release["assets"].as_array()?.iter().find_map(|asset| {
-            let file = asset["name"].as_str()?;
-            let url = asset["browser_download_url"].as_str()?;
-            let version = file.to_lowercase();
-            let version = version.strip_prefix("hidhide_")?.strip_suffix("_x64.exe")?;
-            let is_version = !version.is_empty() && version.chars().all(|c| c.is_ascii_digit() || c == '.');
-            (is_version && url.starts_with(DOWNLOADS)).then(|| Self {
-                file: file.into(),
-                url: url.into(),
-                sha256: asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(str::to_lowercase),
-            })
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,20 +135,5 @@ mod tests {
         let now = Settings { on: true, inverse: false, devices: list(&[WHEEL]), programs: list(&[APP]) };
         let changes = Changes::from_version_1(old, &now).unwrap();
         assert_eq!(changes.undo(&now), Settings::default());
-    }
-
-    #[test]
-    fn only_the_official_installer_is_accepted() {
-        let json = |name: &str, url: &str| {
-            format!(
-                r#"{{"assets":[{{"name":"HidHide_1.7.346_arm64.exe","browser_download_url":"{DOWNLOADS}a"}},
-                {{"name":"{name}","browser_download_url":"{url}","digest":"sha256:ABCD"}}]}}"#
-            )
-        };
-        let url = format!("{DOWNLOADS}v1.7.346.0/HidHide_1.7.346_x64.exe");
-        let found = Release::parse(&json("HidHide_1.7.346_x64.exe", &url)).unwrap();
-        assert_eq!((found.url, found.sha256.as_deref()), (url.clone(), Some("abcd")));
-        assert_eq!(Release::parse(&json("HidHide_1.7.346_x64.exe", "https://evil.example/x.exe")), None);
-        assert_eq!(Release::parse(&json("HidHide_evil_x64.exe", &url)), None);
     }
 }

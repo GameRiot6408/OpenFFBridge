@@ -8,7 +8,6 @@ pub mod installer;
 pub mod maestro;
 pub mod pnp;
 pub mod reg;
-pub mod trust;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_MODE, OPEN_EXISTING};
