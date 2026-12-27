@@ -142,7 +142,7 @@ You need [Rust](https://rustup.rs) and Visual Studio's C++ build tools.
 cargo build --release                        # target/release/OpenFFBridge.exe
 cargo test                                   # the logic, on any system
 cargo run --features demo -- --demo          # the interface with a pretend rig
-cargo run --release --example pc_check       # everything from game to wheel on real Windows, as administrator
+cargo run --release --example pc_check       # everything from game to wheel, as administrator
 ```
 
 | Where | What |
