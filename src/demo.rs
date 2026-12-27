@@ -2,8 +2,8 @@
 //! `cargo run --features demo -- --demo`
 //!
 //! For filming it, the variable `OPENFFBRIDGE_DEMO` can hold a little script, such as
-//! `start@3,force@9`: seconds after the beginning, and what to do then. `panic` and `fault` crash it,
-//! `again` ends it and starts it again.
+//! `start@3,force@9`: seconds after the beginning, and which page or what to do then. `brake` opens
+//! the brake's settings, `panic` and `fault` crash it, `again` ends it and starts it again.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::*};
@@ -109,6 +109,7 @@ impl Rig {
     }
 }
 
+/// Everything takes about as long as on a real PC.
 impl Backend for Rig {
     fn scan(&self) -> Vec<Found> {
         thread::sleep(Duration::from_millis(250));
@@ -120,17 +121,17 @@ impl Backend for Rig {
     }
 
     fn open_wheel(&self, _guid: &str) -> Result<Box<dyn Wheel>, String> {
-        thread::sleep(Duration::from_millis(500));
+        thread::sleep(Duration::from_millis(30));
         Ok(Box::new(Motor))
     }
 
     fn create_wheel(&self, _: &WheelSettings, _: &dyn Fn(String)) -> Result<Arc<dyn VirtualWheel>, String> {
-        thread::sleep(Duration::from_millis(1100));
+        thread::sleep(Duration::from_millis(60));
         Ok(Arc::new(Game { begun: AtomicBool::new(false) }))
     }
 
     fn hide(&self, _: &[Device]) -> Result<(), String> {
-        thread::sleep(Duration::from_millis(700));
+        thread::sleep(Duration::from_millis(120));
         self.hidden.store(true, Release);
         Ok(())
     }

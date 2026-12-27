@@ -33,6 +33,8 @@ use windows::core::{BOOL, PCWSTR, w};
 
 use crate::app::{App, Page, Tone};
 use crate::core::config::Config;
+#[cfg(feature = "demo")]
+use crate::core::mapping::Control;
 use crate::engine::{Backend, Status};
 use crate::rt::now;
 use crate::sys::Wide;
@@ -282,6 +284,7 @@ impl Main {
             match Page::ALL.iter().find(|(_, name)| name.eq_ignore_ascii_case(&step)) {
                 Some((page, _)) => self.app.page = *page,
                 None if step == "start" => self.app.start(),
+                None if step == "brake" => self.app.assign(Control::Brake, 0),
                 None if step == "again" => self.app.start_again = true,
                 None if step == "panic" => panic!("a pretend mistake"),
                 // SAFETY: none. It is there to see that a crash lets go of the wheel.

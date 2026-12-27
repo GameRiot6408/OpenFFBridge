@@ -6,7 +6,7 @@
 
 **Turns a DIY sim rig into one MOZA wheel that every game understands.**
 
-[![Release](https://img.shields.io/github/v/release/GameRiot6408/OpenFFBridge?color=E8C37A&labelColor=26292F)](https://github.com/GameRiot6408/OpenFFBridge/releases/latest)
+[![Release](https://img.shields.io/github/v/release/GameRiot6408/OpenFFBridge?include_prereleases&color=E8C37A&labelColor=26292F)](https://github.com/GameRiot6408/OpenFFBridge/releases)
 [![Check](https://img.shields.io/github/actions/workflow/status/GameRiot6408/OpenFFBridge/check.yml?label=check&labelColor=26292F)](https://github.com/GameRiot6408/OpenFFBridge/actions/workflows/check.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-C9CDD3?labelColor=26292F)](LICENSE)
 
@@ -43,8 +43,8 @@ it, and its force feedback goes straight back to your real motor.
 
 ## Get started
 
-1. Download `OpenFFBridge.exe` from the [latest release](https://github.com/GameRiot6408/OpenFFBridge/releases/latest)
-   and start it. It asks for administrator rights, because only administrators may plug in a virtual device.
+1. Download `OpenFFBridge.exe` from the [releases](https://github.com/GameRiot6408/OpenFFBridge/releases) and start it.
+   It asks for administrator rights, because only administrators may plug in a virtual device.
 2. Click **Install HidHide** on the Devices page. If your PC has to restart for it, the app tells you.
 3. On the Drive page, click a pedal and press yours. Do the same for the buttons. The wheel is found by itself.
 4. On the Force page, tell it how strong your wheel is.
@@ -110,14 +110,6 @@ pose as: MOZA R3, R5, R9, R12, and R16 or R21.
 
 Tried a game? [Tell us how it went](https://github.com/GameRiot6408/OpenFFBridge/issues/new?template=game.yml), so the
 next person knows.
-
-<details>
-<summary><b>A pedal is on the wrong axis in a game I set up before</b></summary>
-
-Version 2 puts every control where a real MOZA base has it. If you bound your pedals in a game with version 1, bind
-them once more.
-
-</details>
 
 <details>
 <summary><b>The game still sees my real devices</b></summary>

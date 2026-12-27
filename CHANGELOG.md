@@ -2,38 +2,23 @@
 
 ## 2.0.0
 
-Rewritten from scratch in Rust: one small program without .NET, and a new interface.
+The first public version. It merges any number of controllers into one virtual MOZA wheel, and hands the game's force
+feedback to your real motor.
 
-**Better in games**
+- **Games see a MOZA R3, R5, R9, R12, or R16/R21** with every control where a real base has it: throttle on Z, brake on
+  Rz, clutch and handbrake on the sliders, paddles on buttons 13 and 14, up to 128 buttons and a D-pad.
+- **Force feedback is passed on, not imitated.** Every kind of effect is played by your wheel's own controller. At full
+  strength nothing is changed on the way, and the bridge itself takes about 0.2 ms in each direction.
+- **Assigning takes one movement.** Rest position, travel and direction of a pedal are learned from it. A new wheel
+  steers by itself.
+- **Your real devices are hidden from games** while the bridge runs, and come back afterwards. HidHide is installed with
+  one click and works right away.
+- **Everything reconnects by itself**, also in another USB port and in the middle of a race.
+- **It looks after your hands.** Force fades in, a shaking wheel is calmed, and a steady pull lets go when the game, the
+  bridge or the whole PC hangs or crashes. Ctrl + Shift + F12 stops it at any time.
+- **Remove from this PC** undoes everything it ever changed.
 
-- Every control sits where a real MOZA base has it: throttle on Z, brake on Rz, clutch and handbrake on the sliders,
-  paddles on buttons 13 and 14. If you bound your pedals with version 1, bind them once more.
-- 128 buttons instead of 32.
-- Springs, dampers, friction and fades arrive the way the game made them. Before, Windows lost most of their settings
-  on the way.
-- Directions arrive exactly. Version 1 could make force to one side a little weaker than to the other.
-- At full strength, effects are passed on completely untouched. Version 1 made the steering force weaker while other
-  effects were playing.
-- The game never waits for your wheel's USB connection, and the bridge itself takes about 0.2 ms in each direction.
+### Coming from version 1
 
-**Easier**
-
-- One setting for the strongest force, in place of four that all did the same.
-- The dashboard shows what goes where: a line from each device to what it drives, and the force coming back.
-- A new wheel steers by itself. Pedals learn their travel and direction in one press.
-- HidHide works right after it is installed, also for devices that are plugged in already. If a program had one of them
-  open, it is taken back.
-- "Remove from this PC" undoes everything.
-
-**Safer**
-
-- A shaking wheel is calmed first and only stopped if it keeps shaking.
-- A steady pull lets go by itself when the game, the bridge or the whole PC hangs or crashes.
-- If the program ever crashes, your wheel goes limp, the virtual wheel disappears, and games can see your own devices
-  again.
-
-Settings and assignments of version 1 are carried over.
-
-## 1.0.0
-
-The first version, written in C#.
+The C# version was never published. If you have it, your settings and assignments are carried over. Bind your pedals
+once more in your games, because they now sit where a real MOZA base has them.

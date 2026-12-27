@@ -20,11 +20,16 @@ jobs:
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
           (New-Object -ComObject Shell.Application).MinimizeAll()
-          mkdir film
-          $env:OPENFFBRIDGE_DEMO = 'start@3.5,devices@13,force@16,wheel@19,log@22,drive@25'
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Cursor]::Position = '1919,0'
+          mkdir film | Out-Null
+          $camera = '-y -loglevel warning -f gdigrab -draw_mouse 0 -framerate 50 -video_size 1200x780 -offset_x 360' +
+              ' -offset_y 130 -i desktop -t 32 -c:v libx264rgb -qp 0 -preset ultrafast film/film.mkv'
+          $camera = Start-Process ffmpeg -ArgumentList $camera -NoNewWindow -PassThru
+          Start-Sleep 2
+          $env:OPENFFBRIDGE_DEMO = 'start@4,devices@13,force@16,wheel@19,log@22,drive@24,brake@25'
           Start-Process ./target/release/OpenFFBridge.exe -ArgumentList '--demo'
-          ffmpeg -y -loglevel warning -f gdigrab -draw_mouse 0 -framerate 30 -video_size 1200x780 -offset_x 360 -offset_y 130 -i desktop -t 29 -c:v libx264rgb -qp 0 -preset ultrafast film/film.mkv
-          Get-Process OpenFFBridge | Select-Object CPU, WorkingSet64, PrivateMemorySize64 | Format-List | Tee-Object film/process.txt
+          $camera.WaitForExit()
       - name: Keep the film on its own branch
         shell: bash
         run: |

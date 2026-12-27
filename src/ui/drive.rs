@@ -129,11 +129,7 @@ impl Drive {
                 };
                 (title, detail)
             }
-            Status::Starting(Stage::Hiding) => {
-                ("Hiding your devices from games".into(), "This takes a few seconds.".into())
-            }
-            Status::Starting(Stage::Creating) => (format!("Plugging in a {wheel}"), "This takes a few seconds.".into()),
-            Status::Starting(Stage::Connecting) => ("Connecting force feedback".into(), "Almost there.".into()),
+            Status::Starting(_) => (format!("Plugging in a {wheel}"), "The first time takes a few seconds.".into()),
             Status::Running => {
                 let detail = if !app.config.force_feedback.enabled {
                     "Force feedback is switched off.".into()
@@ -601,11 +597,13 @@ impl Fade {
         font: super::canvas::Font,
         color: super::canvas::Color,
     ) {
-        if self.now != text {
+        const TIME: f64 = 0.32;
+        // Each text gets its time, also when the next one is already waiting.
+        if self.now != text && (ui.still || progress(ui.now, self.since, TIME) >= 1.0) {
             self.before = std::mem::replace(&mut self.now, text.into());
             self.since = if self.before.is_empty() { f64::NEG_INFINITY } else { ui.now };
         }
-        let t = if ui.still { 1.0 } else { progress(ui.now, self.since, 0.32) };
+        let t = if ui.still { 1.0 } else { progress(ui.now, self.since, TIME) };
         ui.moving |= t < 1.0;
         if t < 1.0 {
             let gone = 1.0 - (t * 2.0).min(1.0);

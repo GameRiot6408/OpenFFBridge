@@ -1,7 +1,7 @@
 name: Release
 
 # A new version number in Cargo.toml is all it takes: once every check has passed on main, this builds
-# it and publishes the release. Versions with a dash, such as 2.1.0-rc.1, are not published.
+# it and publishes the release. A version with a dash, such as 2.1.0-rc.1, becomes a pre-release.
 on:
   workflow_run:
     workflows: [Check]
@@ -35,9 +35,7 @@ jobs:
         run: |
           version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [[ $version == *-* ]]; then
-            echo "$version is not meant to be published."
-          elif gh release view "v$version" > /dev/null 2>&1; then
+          if gh release view "v$version" > /dev/null 2>&1; then
             echo "v$version is already out."
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
@@ -66,8 +64,15 @@ jobs:
         if: steps.version.outputs.new
         run: |
           version=${{ steps.version.outputs.version }}
+          final=${version%%-*}
+          options=()
+          if [[ $version != "$final" ]]; then
+            options+=(--prerelease)
+            echo "> This is a preview of version $final. It has passed every automatic check on real Windows, but it" > notes.md
+            echo "> still has to prove itself on real wheels. Start with a low force." >> notes.md
+          fi
           # The part of the changelog about this version.
-          awk -v v="$version" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
+          awk -v v="$final" '/^## /{on=($2==v); next} on' CHANGELOG.md >> notes.md
           {
             echo
             echo "### Get it"
@@ -78,4 +83,5 @@ jobs:
             echo "**More info**, then **Run anyway**. GitHub built it from the source code on this page, and"
             echo "you can check that with \`gh attestation verify OpenFFBridge.exe --repo $GITHUB_REPOSITORY\`."
           } >> notes.md
-          gh release create "v$version" out/* --title "OpenFFBridge $version" --notes-file notes.md --target "$GITHUB_SHA"
+          gh release create "v$version" out/* "${options[@]}" --title "OpenFFBridge $version" \
+            --notes-file notes.md --target "$GITHUB_SHA"
