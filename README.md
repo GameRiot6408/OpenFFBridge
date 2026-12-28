@@ -8,7 +8,7 @@
 
 [![Release](https://img.shields.io/github/v/release/GameRiot6408/OpenFFBridge?include_prereleases&color=E8C37A&labelColor=26292F)](https://github.com/GameRiot6408/OpenFFBridge/releases)
 [![Check](https://img.shields.io/github/actions/workflow/status/GameRiot6408/OpenFFBridge/check.yml?label=check&labelColor=26292F)](https://github.com/GameRiot6408/OpenFFBridge/actions/workflows/check.yml)
-[![Licence: MIT](https://img.shields.io/badge/licence-MIT-C9CDD3?labelColor=26292F)](LICENSE)
+[![Licence: GPL v3](https://img.shields.io/badge/licence-GPL_v3-C9CDD3?labelColor=26292F)](LICENSE)
 
 <img src="docs/drive.gif" width="860" alt="The bridge starts: three separate devices become one MOZA R5, and force feedback flows back to the wheel">
 
@@ -158,6 +158,12 @@ To [HIDMaestro](https://github.com/hifihedgehog/HIDMaestro) by hifihedgehog for 
 [HidHide](https://github.com/nefarius/HidHide) by Nefarius for the hiding, and
 [OpenFFBoard](https://github.com/Ultrawipf/OpenFFBoard) by Ultrawipf for the wheel this was made for.
 
-OpenFFBridge is [MIT licensed](LICENSE), and so is [everything inside it](THIRD-PARTY.md). It is not made, endorsed or
-supported by MOZA Racing. MOZA is a trademark of its owner and is only used here to say what the bridge is compatible
-with.
+## Licence
+
+Copyright (C) 2026 OpenFFBridge contributors. OpenFFBridge is free software under the
+[GNU General Public License](LICENSE), version 3 or any later version. You may use, change and share it. If you share a
+changed version, or a program built on it, you have to share its source code under the same licence. It comes without any
+warranty. The [parts made by others](THIRD-PARTY.md) keep their own MIT licence.
+
+OpenFFBridge is not made, endorsed or supported by MOZA Racing. MOZA is a trademark of its owner and is only used here to
+say what the bridge is compatible with.

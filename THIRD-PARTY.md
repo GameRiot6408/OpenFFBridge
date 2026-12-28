@@ -1,6 +1,7 @@
 # What is inside, and who made it
 
-`OpenFFBridge.exe` contains the following. All of it may be used under the MIT licence.
+OpenFFBridge itself is under the [GNU General Public License](LICENSE), version 3 or later. `OpenFFBridge.exe` also
+contains the following parts by others, which may all be used under the MIT licence.
 
 | What | By |
 | --- | --- |

@@ -29,7 +29,7 @@ FILETYPE 0x1
       VALUE "FileDescription", "OpenFFBridge"
       VALUE "FileVersion", "{version}"
       VALUE "InternalName", "OpenFFBridge"
-      VALUE "LegalCopyright", "MIT License"
+      VALUE "LegalCopyright", "(C) 2026 OpenFFBridge contributors, GPL-3.0-or-later"
       VALUE "OriginalFilename", "OpenFFBridge.exe"
       VALUE "ProductName", "OpenFFBridge"
       VALUE "ProductVersion", "{version}"

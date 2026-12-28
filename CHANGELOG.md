@@ -12,6 +12,10 @@ The first public version. It merges any number of controllers into one virtual M
 - **It looks after your hands.** Force fades in, a shaking wheel is calmed, and a steady pull lets go when the game, the bridge or the whole PC hangs or crashes. Ctrl + Shift + F12 stops it at any time.
 - **Remove from this PC** undoes everything it ever changed.
 
+### Licence
+
+OpenFFBridge is now under the GNU General Public License, version 3 or later, so versions made from it stay open source too. The test versions 2.0.0-rc.1 and rc.2 were released under the MIT licence.
+
 ### Coming from version 1
 
 The C# version was never published. If you have it, your settings and assignments are carried over. Bind your pedals once more in your games, because they now sit where a real MOZA base has them.
