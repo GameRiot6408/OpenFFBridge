@@ -408,6 +408,7 @@ impl Main {
             Page::Devices => pages::devices(c, ui, app, place, &mut self.scroll[0]),
             Page::Force => pages::force(c, ui, app, place),
             Page::Wheel => pages::wheel(c, ui, app, place, &mut self.sure),
+            Page::Addons => pages::addons(c, ui, app, place),
             Page::Log => pages::log(c, ui, app, place, &mut self.scroll[1]),
         }
         let open = if ui.still { 1.0 } else { drive.opening(ui.now) };

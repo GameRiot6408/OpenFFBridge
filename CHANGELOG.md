@@ -10,6 +10,8 @@ The first public version. It merges any number of controllers into one virtual M
 - **Your real devices are hidden from games** while the bridge runs, and come back afterwards. HidHide is installed with one click and works right away.
 - **Everything reconnects by itself**, also in another USB port and in the middle of a race.
 - **It looks after your hands.** Force fades in, a shaking wheel is calmed, and a steady pull lets go when the game, the bridge or the whole PC hangs or crashes. Ctrl + Shift + F12 stops it at any time.
+- **Built-in shifter telemetry (no SimHub required).** Optional zero-overhead telemetry bridge in the new **Addons** tab auto-detects Assetto Corsa / ACC / AC Evo, BeamNG.drive (OutGauge UDP), Project CARS 1–3 / AMS2, and ETS2 / ATS, streaming live RPM, clutch, throttle, speed and gear straight to a FlatShift Active FFB shifter with live quick controls.
+- **Installable FlatShift Configurator addon.** Install, update, or uninstall the full offline FlatShift Configurator & firmware pack directly inside OpenFFBridge; opening it automatically releases the shifter COM port so USB Web Serial connects cleanly.
 - **Remove from this PC** undoes everything it ever changed.
 
 ### Licence

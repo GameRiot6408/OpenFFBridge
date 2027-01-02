@@ -19,6 +19,7 @@ pub struct Config {
     pub mappings: Vec<Rule>,
     pub hid_hide: HideSettings,
     pub runtime: Runtime,
+    pub telemetry: TelemetrySettings,
 }
 
 /// The wheel the game sees.
@@ -108,6 +109,26 @@ pub struct Runtime {
     pub polling_hz: u32,
 }
 
+/// Optional zero-SimHub telemetry bridge for a FlatShift Active FFB shifter.
+/// Starts dormant (`enabled = false`) so rigs without an active shifter pay zero overhead.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TelemetrySettings {
+    pub enabled: bool,
+    /// Specific COM port (e.g. "COM5") or empty string for auto-detecting a FlatShift FFB board.
+    pub com_port: String,
+    /// UDP port for BeamNG.drive OutGauge telemetry.
+    pub beamng_port: u16,
+    /// Flip clutch polarity if a game or mod reports 1.0 = released.
+    pub invert_clutch: bool,
+}
+
+impl Default for TelemetrySettings {
+    fn default() -> Self {
+        Self { enabled: false, com_port: String::new(), beamng_port: 4444, invert_clutch: false }
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -118,6 +139,7 @@ impl Default for Config {
             mappings: Vec::new(),
             hid_hide: HideSettings::default(),
             runtime: Runtime::default(),
+            telemetry: TelemetrySettings::default(),
         }
     }
 }
@@ -313,6 +335,9 @@ impl Config {
             *gain = (*gain).min(200);
         }
         self.runtime.polling_hz = self.runtime.polling_hz.clamp(125, 1000);
+        if self.telemetry.beamng_port < 1024 {
+            self.telemetry.beamng_port = 4444;
+        }
         let w = &mut self.virtual_wheel;
         w.rotation_degrees = w.rotation_degrees.clamp(90, 2880);
         w.physical_rotation_degrees = w.physical_rotation_degrees.min(2880);

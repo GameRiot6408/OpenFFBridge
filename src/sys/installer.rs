@@ -104,7 +104,7 @@ impl Drop for Http {
 }
 
 /// Follows GitHub to where it keeps the file.
-fn download(url: &str, progress: &dyn Fn(f32)) -> Result<Vec<u8>, String> {
+pub(crate) fn download(url: &str, progress: &dyn Fn(f32)) -> Result<Vec<u8>, String> {
     let failed = explain("Could not reach GitHub. Check your internet connection");
     let address = url.strip_prefix("https://").and_then(|rest| rest.split_once('/'));
     let (host, path) = address.ok_or("Only secure downloads are allowed.")?;

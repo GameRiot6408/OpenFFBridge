@@ -7,6 +7,7 @@ use crate::app::{App, Page, lock};
 use crate::core::config::{ForceEngine, UNLOCK_NM};
 use crate::core::wheel::Identity;
 use crate::engine::Status;
+use crate::sys::flatshift_addon::{self, AddonState};
 use crate::sys::hidhide;
 
 /// The part of the page that is used, with the same margins everywhere.
@@ -453,6 +454,316 @@ pub fn wheel(c: &mut Canvas, ui: &mut Ui, app: &mut App, area: Rect, sure: &mut 
     }
 }
 
+// ------------------------------------------------------------------ Addons
+
+pub fn addons(c: &mut Canvas, ui: &mut Ui, app: &mut App, area: Rect) {
+    let r = content(area);
+    heading(
+        c,
+        r,
+        "Shifter telemetry & addons",
+        "Zero-SimHub game telemetry for Active FFB shifters, plus optional installable tools.",
+    );
+    let gap = 72.0;
+    let left = rect(r.x, r.y + 82.0, (r.w - gap) * 0.5, r.h - 82.0);
+    let right = rect(left.right() + gap, left.y, r.w - gap - left.w, left.h);
+    shifter_telemetry(c, ui, app, left);
+    flatshift_addon_card(c, ui, app, right);
+}
+
+fn shifter_telemetry(c: &mut Canvas, ui: &mut Ui, app: &mut App, r: Rect) {
+    let tcfg = app.config.telemetry.clone();
+    let tlive = app.telemetry_live.clone();
+    let mut y = r.y;
+
+    let detail = "Streams RPM, clutch, throttle & gear directly from AC, ACC, AC Evo, BeamNG, PCARS / AMS2 & ETS2.";
+    if option(c, ui, id("tel on"), rect(r.x, y, r.w, 46.0), "Shifter telemetry bridge", detail, tcfg.enabled) {
+        app.edit(|cfg| cfg.telemetry.enabled = !tcfg.enabled);
+    }
+    y += 58.0;
+
+    // Live telemetry readout card
+    let card = rect(r.x, y, r.w, 134.0);
+    c.fill(card, 12.0, CARBON);
+    c.outline(card, 12.0, 1.0, RAISED);
+
+    let dot = (card.x + 20.0, card.y + 24.0);
+    let connected = tlive.port.is_some();
+    let lit = ui.spring(id("tel dot"), 0, f32::from(connected && tlive.game_live), 240.0);
+    let dot_col = if tlive.paused {
+        STRAW
+    } else if connected {
+        GREEN
+    } else {
+        DIM
+    };
+    c.ring(dot, 4.5, 1.6, dot_col.fade(1.0 - lit * 0.5));
+    if connected || tlive.paused {
+        c.dot(dot, 4.5, dot_col);
+    }
+    let title = if tlive.game_live {
+        tlive.frame.game.label().to_string()
+    } else if let Some(ref b) = tlive.board {
+        format!("{} ({}) ready", b.name, tlive.port.as_deref().unwrap_or(""))
+    } else if tlive.paused {
+        "Paused for configurator".into()
+    } else if tcfg.enabled {
+        "Waiting for game or shifter".into()
+    } else {
+        "Telemetry off (dormant)".into()
+    };
+    c.text(&title, rect(card.x + 34.0, card.y + 12.0, card.w - 130.0, 22.0), STRONG, BRIGHT, Align::Left);
+
+    // Big live gear + speed on right of card
+    let gear_str = if tlive.game_live { tlive.frame.gear_label() } else { "—".into() };
+    c.text(&gear_str, rect(card.right() - 84.0, card.y + 8.0, 68.0, 44.0), NUMBER, STRAW, Align::Right);
+    let spd_str = if tlive.game_live { format!("{} km/h", tlive.frame.speed_kmh) } else { "0 km/h".into() };
+    c.text(&spd_str, rect(card.right() - 120.0, card.y + 46.0, 104.0, 20.0), SMALL, DIM, Align::Right);
+
+    c.text(&tlive.note, rect(card.x + 16.0, card.y + 38.0, card.w - 132.0, 20.0), SMALL, DIM, Align::Left);
+
+    // RPM bar + Clutch / Throttle readouts
+    let rpm_frac = if tlive.game_live && tlive.frame.redline > 0 {
+        (f32::from(tlive.frame.rpm) / f32::from(tlive.frame.redline)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let bar_r = rect(card.x + 16.0, card.y + 72.0, card.w - 32.0, 8.0);
+    c.fill(bar_r, 4.0, RAISED);
+    let shown_rpm = ui.spring(id("tel rpm"), 0, rpm_frac, 420.0);
+    if shown_rpm > 0.005 {
+        c.fill(rect(bar_r.x, bar_r.y, bar_r.w * shown_rpm, bar_r.h), 4.0, temper(shown_rpm));
+    }
+    let stats = if tlive.game_live {
+        let clutch =
+            if tcfg.invert_clutch { 100u8.saturating_sub(tlive.frame.clutch_pct) } else { tlive.frame.clutch_pct };
+        format!(
+            "{} / {} RPM   ·   Clutch {}%   ·   Throttle {}%",
+            tlive.frame.rpm, tlive.frame.redline, clutch, tlive.frame.throttle_pct
+        )
+    } else {
+        format!("BeamNG OutGauge UDP :{}   ·   AC / ACC / PCARS2 / ETS2 shared memory", tcfg.beamng_port)
+    };
+    c.text(&stats, rect(card.x + 16.0, card.y + 92.0, card.w - 32.0, 22.0), VALUE, TITANIUM, Align::Left);
+    y = card.bottom() + 18.0;
+
+    // COM Port selector & Pause/Resume row
+    let port_label =
+        if tcfg.com_port.is_empty() { "Shifter port: Auto".into() } else { format!("Port: {}", tcfg.com_port) };
+    let port_w = (r.w * 0.42).min(190.0);
+    if button(c, ui, id("tel port"), rect(r.x, y, port_w, 34.0), &port_label, Look::Plain) {
+        let mut options = vec![String::new()];
+        options.extend(tlive.available_ports.iter().cloned());
+        if !tcfg.com_port.is_empty() && !options.contains(&tcfg.com_port) {
+            options.push(tcfg.com_port.clone());
+        }
+        let pos = options.iter().position(|p| p == &tcfg.com_port).unwrap_or(0);
+        let next = options[(pos + 1) % options.len()].clone();
+        app.edit(|cfg| cfg.telemetry.com_port = next);
+    }
+    if button(c, ui, id("tel rescan"), rect(r.x + port_w + 10.0, y, 88.0, 34.0), "Rescan", Look::Quiet) {
+        app.telemetry.request_rescan();
+    }
+    if tcfg.enabled {
+        let pause_lbl = if tlive.paused { "Resume COM" } else { "Release COM" };
+        let pw = 122.0;
+        if button(
+            c,
+            ui,
+            id("tel pause"),
+            rect(r.right() - pw, y, pw, 34.0),
+            pause_lbl,
+            if tlive.paused { Look::Main } else { Look::Plain },
+        ) {
+            app.toggle_telemetry_pause();
+        }
+    }
+    y += 46.0;
+
+    if option(
+        c,
+        ui,
+        id("tel inv clutch"),
+        rect(r.x, y, r.w, 42.0),
+        "Invert clutch telemetry",
+        "Flip if a game or mod reports 100% when your foot is off the clutch.",
+        tcfg.invert_clutch,
+    ) {
+        app.edit(|cfg| cfg.telemetry.invert_clutch = !tcfg.invert_clutch);
+    }
+    y += 54.0;
+
+    // Live Quick Shifter Controls when connected to an Active FFB FlatShift shifter!
+    if let Some(ffb) = tlive.ffb_cfg.filter(|f| f.enabled) {
+        rule_line(c, r, y);
+        y += 14.0;
+        c.text("Quick FFB shifter controls", rect(r.x, y, r.w, 22.0), STRONG, TITANIUM, Align::Left);
+        y += 28.0;
+        if let Some(p) = choice(
+            c,
+            ui,
+            id("ffb prof"),
+            rect(r.x, y, r.w, 34.0),
+            &["Daily", "Sport", "Racecar", "Truck"],
+            Some(usize::from(ffb.profile.min(3))),
+        ) {
+            app.send_shifter_command(format!("set ffb_prof {p}"));
+        }
+        y += 42.0;
+        let half = (r.w - 12.0) * 0.5;
+        if let Some(m) = choice(
+            c,
+            ui,
+            id("ffb seq"),
+            rect(r.x, y, half, 34.0),
+            &["H-Pattern", "Sequential"],
+            Some(usize::from(ffb.sequential)),
+        ) {
+            app.send_shifter_command(format!("set ffb_seq {m}"));
+        }
+        let btn_w = (half - 8.0) * 0.5;
+        if button(c, ui, id("ffb test"), rect(r.x + half + 12.0, y, btn_w, 34.0), "Test thonk", Look::Plain) {
+            app.send_shifter_command("ffb test");
+        }
+        if button(c, ui, id("ffb zero"), rect(r.right() - btn_w, y, btn_w, 34.0), "Zero", Look::Quiet) {
+            app.send_shifter_command("ffb zero");
+        }
+    }
+}
+
+fn flatshift_addon_card(c: &mut Canvas, ui: &mut Ui, app: &mut App, r: Rect) {
+    let mut y = r.y;
+    c.text("FlatShift Configurator", rect(r.x, y, r.w, 24.0), STRONG, BRIGHT, Align::Left);
+    y += 26.0;
+    let desc = "Optional companion addon for FlatShift DIY wheels, HX711/Hall pedals, H/Sequential shifters, and \
+                Active FFB tuning & firmware flashing. Downloads locally so it works offline with zero bloat if you \
+                don't need it.";
+    y += c.paragraph(desc, rect(r.x, y, r.w, 0.0), SMALL, DIM, Align::Left) + 18.0;
+
+    let installing = lock(&app.addon_installing).clone();
+    let card = rect(r.x, y, r.w, 168.0);
+    c.fill(card, 12.0, CARBON);
+    c.outline(card, 12.0, 1.0, RAISED);
+
+    if installing.running {
+        c.text(
+            "Installing FlatShift Configurator",
+            rect(card.x + 20.0, card.y + 20.0, card.w - 40.0, 22.0),
+            STRONG,
+            BRIGHT,
+            Align::Left,
+        );
+        c.text(&installing.text, rect(card.x + 20.0, card.y + 46.0, card.w - 40.0, 20.0), SMALL, DIM, Align::Left);
+        let track = rect(card.x + 20.0, card.y + 84.0, card.w - 40.0, 8.0);
+        c.fill(track, 4.0, RAISED);
+        let part = ui.spring(id("addon prog"), 0, installing.part, 240.0).clamp(0.0, 1.0);
+        c.fill(rect(track.x, track.y, track.w * part, track.h), 4.0, STRAW);
+        c.text(
+            &format!("{:.0}%", part * 100.0),
+            rect(card.x + 20.0, card.y + 100.0, card.w - 40.0, 20.0),
+            VALUE,
+            TITANIUM,
+            Align::Right,
+        );
+    } else {
+        match app.flatshift_addon.clone() {
+            AddonState::NotInstalled => {
+                c.ring((card.x + 26.0, card.y + 30.0), 4.5, 1.6, DIM);
+                c.text(
+                    "Not installed",
+                    rect(card.x + 40.0, card.y + 19.0, card.w - 60.0, 22.0),
+                    STRONG,
+                    TITANIUM,
+                    Align::Left,
+                );
+                let note = "Install once to get the standalone FlatShift Configurator window + offline Stable & Beta \
+                            firmware files for ESP32, RP2040, and Pro Micro boards.";
+                c.paragraph(note, rect(card.x + 20.0, card.y + 48.0, card.w - 40.0, 0.0), SMALL, DIM, Align::Left);
+                if button(
+                    c,
+                    ui,
+                    id("addon install"),
+                    rect(card.x + 20.0, card.bottom() - 56.0, 236.0, 38.0),
+                    "Install FlatShift Configurator",
+                    Look::Main,
+                ) {
+                    app.install_flatshift_addon();
+                }
+            }
+            AddonState::Installed(info) => {
+                c.dot((card.x + 26.0, card.y + 30.0), 5.0, GREEN);
+                c.text(
+                    "Installed (offline ready)",
+                    rect(card.x + 40.0, card.y + 19.0, card.w - 60.0, 22.0),
+                    STRONG,
+                    BRIGHT,
+                    Align::Left,
+                );
+                let mut vers = Vec::new();
+                if !info.stable_version.is_empty() {
+                    vers.push(format!("Stable {}", info.stable_version));
+                }
+                if !info.beta_version.is_empty() {
+                    vers.push(format!("Beta {}", info.beta_version));
+                }
+                let sub = if vers.is_empty() {
+                    format!("{} local files ready.", info.files)
+                } else {
+                    format!("{}   ·   {} local files", vers.join(" · "), info.files)
+                };
+                c.text(&sub, rect(card.x + 20.0, card.y + 48.0, card.w - 40.0, 22.0), VALUE, TITANIUM, Align::Left);
+                let tip = "Opening pauses shifter telemetry automatically so USB serial connects cleanly.";
+                c.paragraph(tip, rect(card.x + 20.0, card.y + 74.0, card.w - 40.0, 0.0), SMALL, DIM, Align::Left);
+
+                let by = card.bottom() - 54.0;
+                if button(
+                    c,
+                    ui,
+                    id("addon open"),
+                    rect(card.x + 20.0, by, 172.0, 38.0),
+                    "Open Configurator",
+                    Look::Main,
+                ) {
+                    app.open_flatshift_configurator();
+                }
+                if button(c, ui, id("addon update"), rect(card.x + 202.0, by, 88.0, 38.0), "Update", Look::Plain) {
+                    app.install_flatshift_addon();
+                }
+                if button(
+                    c,
+                    ui,
+                    id("addon remove"),
+                    rect(card.right() - 106.0, by, 86.0, 38.0),
+                    "Uninstall",
+                    Look::Quiet,
+                ) {
+                    app.uninstall_flatshift_addon();
+                }
+            }
+        }
+    }
+
+    y = card.bottom() + 24.0;
+    rule_line(c, r, y);
+    y += 16.0;
+    c.text("Online & hardware-only notes", rect(r.x, y, r.w, 22.0), STRONG, TITANIUM, Align::Left);
+    y += 24.0;
+    let hw_note = "Running FlatShift Pro Micro pedals + ESP32-S3 shifter? You can also enable Hardware Rig Link (TX) \
+                   inside FlatShift for zero-PC-software clutch lockout even when OpenFFBridge is closed.";
+    y += c.paragraph(hw_note, rect(r.x, y, r.w, 0.0), SMALL, DIM, Align::Left) + 14.0;
+
+    let mut lx = r.x;
+    for (name, url) in [
+        ("Open online configurator", flatshift_addon::ONLINE_URL),
+        ("FlatShift on GitHub", "https://github.com/GameRiot6408/FlatShift"),
+    ] {
+        if link(c, ui, id(name), (lx, y), name, SMALL) {
+            super::open(url);
+        }
+        lx += c.width(name, SMALL) + 22.0;
+    }
+}
+
 // ------------------------------------------------------------------ Log
 
 pub fn log(c: &mut Canvas, ui: &mut Ui, app: &mut App, area: Rect, scroll: &mut f32) {
@@ -491,5 +802,5 @@ fn scrolled(ui: &mut Ui, list: Rect, height: f32, scroll: &mut f32) -> f32 {
 
 /// Whether a page has anything that changes with every movement of a control.
 pub fn is_live(page: Page) -> bool {
-    matches!(page, Page::Drive | Page::Devices)
+    matches!(page, Page::Drive | Page::Devices | Page::Addons)
 }

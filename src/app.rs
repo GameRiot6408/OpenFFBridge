@@ -15,7 +15,9 @@ use crate::core::devices::reconcile;
 use crate::core::mapping::{Control, Reading, Rule};
 use crate::engine::{Backend, Engine, Live, Notice, Status};
 use crate::rt::now;
+use crate::sys::flatshift_addon::{self, AddonInfo, AddonState};
 use crate::sys::installer::{Installed, install_hidhide};
+use crate::sys::telemetry::{TelemetryBridge, TelemetryLive};
 use crate::sys::{self, hidhide, maestro};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,15 +26,17 @@ pub enum Page {
     Devices,
     Force,
     Wheel,
+    Addons,
     Log,
 }
 
 impl Page {
-    pub const ALL: [(Page, &str); 5] = [
+    pub const ALL: [(Page, &str); 6] = [
         (Page::Drive, "Drive"),
         (Page::Devices, "Devices"),
         (Page::Force, "Force"),
         (Page::Wheel, "Wheel"),
+        (Page::Addons, "Addons"),
         (Page::Log, "Log"),
     ];
 }
@@ -71,10 +75,23 @@ pub struct Installing {
     pub result: Option<Result<bool, String>>,
 }
 
+/// How far the installation or update of the FlatShift Configurator addon is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AddonInstalling {
+    pub running: bool,
+    pub text: String,
+    pub part: f32,
+    pub result: Option<Result<AddonInfo, String>>,
+}
+
 pub struct App {
     pub engine: Engine,
     pub config: Config,
     pub live: Live,
+    pub telemetry: TelemetryBridge,
+    pub telemetry_live: TelemetryLive,
+    pub flatshift_addon: AddonState,
+    pub addon_installing: Arc<Mutex<AddonInstalling>>,
     /// For each device in the settings, whether it is plugged in.
     pub plugged: Vec<bool>,
     pub page: Page,
@@ -109,9 +126,16 @@ impl App {
         });
         let waker = wake.clone();
         let engine = Engine::new(backend, config.clone(), move || waker());
+        let telemetry = TelemetryBridge::new(config.telemetry.clone(), wake.clone());
+        let folder = path.parent().map(PathBuf::from).unwrap_or_default();
+        let flatshift_addon = flatshift_addon::state(&folder);
         let mut app = Self {
             engine,
             live: Live::default(),
+            telemetry,
+            telemetry_live: TelemetryLive::default(),
+            flatshift_addon,
+            addon_installing: Arc::default(),
             plugged: vec![false; config.devices.len()],
             config,
             page: Page::Drive,
@@ -149,8 +173,12 @@ impl App {
         let live = self.engine.live();
         news |= live != self.live;
         self.live = live;
+        let tlive = self.telemetry.live();
+        news |= tlive != self.telemetry_live;
+        self.telemetry_live = tlive;
         self.follow_assignment();
         self.follow_installation();
+        self.follow_addon_installation();
         if self.save_at.is_some_and(|at| now() >= at) {
             self.save();
         }
@@ -216,6 +244,7 @@ impl App {
     pub fn edit(&mut self, change: impl FnOnce(&mut Config)) {
         change(&mut self.config);
         self.engine.configure(self.config.clone());
+        self.telemetry.configure(self.config.telemetry.clone());
         self.save_at = Some(now() + 0.6);
         self.plugged.resize(self.config.devices.len(), false);
     }
@@ -343,6 +372,92 @@ impl App {
             Ok(_) => self.say("HidHide is installed. Close OpenFFBridge and open it again to use it.", Tone::Good),
             Err(problem) => self.say(problem, Tone::Problem),
         }
+    }
+
+    pub fn install_flatshift_addon(&mut self) {
+        if lock(&self.addon_installing).running {
+            return;
+        }
+        let state = self.addon_installing.clone();
+        *lock(&state) = AddonInstalling { running: true, text: "Starting…".into(), ..Default::default() };
+        let folder = self.folder();
+        let wake = self.wake.clone();
+        thread::spawn(move || {
+            let result = flatshift_addon::install_or_update(&folder, &|text, part| {
+                let mut st = lock(&state);
+                (st.text, st.part) = (text.into(), part);
+                drop(st);
+                wake();
+            });
+            let mut st = lock(&state);
+            st.running = false;
+            st.result = Some(result);
+            drop(st);
+            wake();
+        });
+    }
+
+    fn follow_addon_installation(&mut self) {
+        let Some(result) = lock(&self.addon_installing).result.take() else { return };
+        self.flatshift_addon = flatshift_addon::state(&self.folder());
+        match result {
+            Ok(info) => {
+                let ver = if !info.beta_version.is_empty() {
+                    info.beta_version
+                } else if !info.stable_version.is_empty() {
+                    info.stable_version
+                } else {
+                    "latest".into()
+                };
+                self.say(format!("FlatShift Configurator ({ver}) is installed and ready offline."), Tone::Good);
+            }
+            Err(problem) => self.say(problem, Tone::Problem),
+        }
+    }
+
+    pub fn uninstall_flatshift_addon(&mut self) {
+        match flatshift_addon::uninstall(&self.folder()) {
+            Ok(()) => {
+                self.flatshift_addon = AddonState::NotInstalled;
+                self.say("FlatShift Configurator addon removed.", Tone::Good);
+            }
+            Err(problem) => self.say(problem, Tone::Problem),
+        }
+    }
+
+    pub fn open_flatshift_configurator(&mut self) {
+        // Release the shifter COM port first so Web Serial inside the configurator connects immediately.
+        let was_running = self.config.telemetry.enabled && !self.telemetry_live.paused;
+        if was_running {
+            self.telemetry.set_paused(true);
+        }
+        match flatshift_addon::launch_installed(&self.folder()) {
+            Ok(_) => {
+                if was_running {
+                    self.say(
+                        "FlatShift Configurator opened. Telemetry paused so USB serial is free — press Resume when done.",
+                        Tone::Good,
+                    );
+                } else {
+                    self.note("Opened local FlatShift Configurator.");
+                }
+            }
+            Err(problem) => {
+                if was_running {
+                    self.telemetry.set_paused(false);
+                }
+                self.say(problem, Tone::Problem);
+            }
+        }
+    }
+
+    pub fn toggle_telemetry_pause(&mut self) {
+        let next = !self.telemetry_live.paused;
+        self.telemetry.set_paused(next);
+    }
+
+    pub fn send_shifter_command(&mut self, cmd: impl Into<String>) {
+        self.telemetry.send_command(cmd);
     }
 
     /// Takes everything out of Windows that this program ever put there. The program itself is one
